@@ -130,7 +130,13 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$COMMIT"
           flags=()
-          if [[ "$GITHUB_REF_NAME" == *rc* ]]; then flags+=(--prerelease); fi
+          install_base=https://coppertoys.chihosin.ink
+          install_target='the latest stable release'
+          if [[ "$GITHUB_REF_NAME" == *rc* ]]; then
+            flags+=(--prerelease)
+            install_base="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME"
+            install_target='this release candidate'
+          fi
           sdk=(coppertoys-*.whl)
           cruncher=(coppertoys_cruncher-*.whl)
           thermal=(coppertoys_kitherm-*.whl)
@@ -138,16 +144,16 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           [Installation and examples](https://github.com/$GH_REPO/blob/$COMMIT/docs/GettingStarted.md#install-from-github-releases) · [Changelog](https://github.com/$GH_REPO/blob/$COMMIT/CHANGELOG.md)
 
-          Install all four Python tools on Linux or macOS in your home directory, including the GPL-3.0-or-later thermal package. Linux ARM64 supports thermal conversion only because the pinned Gmsh wheel is unavailable.
+          Install $install_target of all four Python tools on Linux or macOS in your home directory, including the GPL-3.0-or-later thermal package. Linux ARM64 supports thermal conversion only because the pinned Gmsh wheel is unavailable.
 
-              curl -fsSL https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/install.sh | sh
+              curl -fsSL ${install_base}/install.sh | sh
               export PATH="\$HOME/.local/bin:\$PATH"
               coppertoys doctor --install
               coppertoys skill install
 
           On Windows x64, run the PowerShell installer in a regular user session.
 
-              irm https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/install.ps1 | iex
+              irm ${install_base}/install.ps1 | iex
               coppertoys doctor --install
               coppertoys skill install
 

@@ -30,7 +30,7 @@ After installation, run `coppertoys status` to check package versions. Run your 
 Use a POSIX shell with curl, tar, gzip and either sha256sum or shasum. Run the [latest stable installer](https://github.com/chihosin/coppertoys/releases/latest) or download and review the [v0.6.0 shell script](https://github.com/chihosin/coppertoys/releases/download/v0.6.0/install.sh) and run `sh install.sh`.
 
 ```sh
-curl -fsSL https://github.com/chihosin/coppertoys/releases/latest/download/install.sh | sh
+curl -fsSL https://coppertoys.chihosin.ink/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 coppertoys doctor --install
 ```
@@ -44,7 +44,7 @@ On minimal Ubuntu 24.04 x86_64 systems, Gmsh also needs graphics libraries and O
 Use 64-bit Windows PowerShell 5.1 or PowerShell 7 and a local NTFS user profile. Run the following commands for the latest stable release or download and review the [v0.6.0 PowerShell script](https://github.com/chihosin/coppertoys/releases/download/v0.6.0/install.ps1) and run `.\install.ps1`.
 
 ```powershell
-irm https://github.com/chihosin/coppertoys/releases/latest/download/install.ps1 | iex
+irm https://coppertoys.chihosin.ink/install.ps1 | iex
 coppertoys doctor --install
 ```
 

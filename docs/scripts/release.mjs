@@ -21,9 +21,10 @@ export const installers = [
   { platform: "Linux", asset: "install.sh" },
   { platform: "Windows", asset: "install.ps1" },
 ].map(({ platform, asset }) => {
-  const lines = guide.split("\n").filter(line => line.includes(download + asset));
+  const lines = guide.split("\n").filter(line => line.includes(installOrigin + "/" + asset));
   if (lines.length !== 1) throw Error("Expected one installer command for " + asset);
-  const direct = lines[0];
-  const command = shortLinks ? direct.replace(download, installOrigin + "/") : direct;
+  const short = lines[0];
+  const direct = short.replace(installOrigin + "/", download);
+  const command = shortLinks ? short : direct;
   return { platform, asset, command, direct };
 });

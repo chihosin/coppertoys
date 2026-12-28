@@ -7,7 +7,7 @@ Install the [stable release](https://github.com/chihosin/coppertoys/releases/lat
 ### Linux and macOS
 
 ```sh
-curl -fsSL https://github.com/chihosin/coppertoys/releases/latest/download/install.sh | sh
+curl -fsSL https://coppertoys.chihosin.ink/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 coppertoys doctor --install
 ```
@@ -19,7 +19,7 @@ Add the `export PATH` line to your shell profile for future sessions. Linux ARM6
 Use PowerShell 5.1 or 7 with a local NTFS profile.
 
 ```powershell
-irm https://github.com/chihosin/coppertoys/releases/latest/download/install.ps1 | iex
+irm https://coppertoys.chihosin.ink/install.ps1 | iex
 coppertoys doctor --install
 ```
 

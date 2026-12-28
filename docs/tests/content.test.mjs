@@ -44,13 +44,14 @@ test("both READMEs use the official installers and the guide’s pinned Orbit ex
   const commands = Array.from(guide.matchAll(/```(?:sh|powershell)\n[^]*?\n```/g), match => match[0]);
   assert.equal(commands.length, 4);
   const origin = "https://coppertoys.chihosin.ink/";
+  assert.ok(commands[0].includes(`curl -fsSL ${origin}install.sh | sh`));
+  assert.ok(commands[1].includes(`irm ${origin}install.ps1 | iex`));
   for (const [file, prefix] of [["README.md", ""], ["README.zh-CN.md", "zh-cn/"]]) {
     const readme = readFileSync("../" + file, "utf8");
     assert.ok(readme.includes(releaseURL));
     assert.ok(readme.includes("](" + origin + prefix + "docs/)"));
     for (const code of commands) {
-      const expected = code.replace(repository + "/releases/latest/download/", origin);
-      assert.ok(readme.includes(expected), file + " missing " + expected);
+      assert.ok(readme.includes(code), file + " missing " + code);
     }
   }
 });
