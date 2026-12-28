@@ -1,5 +1,5 @@
 import { releaseTag, releaseURL, orbitSource, installers } from "../scripts/release.mjs";
-import { deployment, site, base } from "../site.config.mjs";
+import { deployment } from "../site.config.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -58,11 +58,9 @@ test("both READMEs use the official installers and the guide’s pinned Orbit ex
 
 test("the three install buttons point to the correct stable release scripts", () => {
   const domain = "https://coppertoys.chihosin.ink";
-  const short = !site || (site === domain && base === "/");
-  const prefix = short ? domain : "https://github.com/chihosin/coppertoys/releases/latest/download";
-  const shell = `curl -fsSL ${prefix}/install.sh | sh`;
+  const shell = `curl -fsSL ${domain}/install.sh | sh`;
   assert.deepEqual(installers.map(({platform, command}) => [platform, command]), [
-    ["macOS", shell], ["Linux", shell], ["Windows", `irm ${prefix}/install.ps1 | iex`],
+    ["macOS", shell], ["Linux", shell], ["Windows", `irm ${domain}/install.ps1 | iex`],
   ]);
   for (const {asset, direct} of installers) {
     const target = direct.match(/https:\/\/\S+/)[0];

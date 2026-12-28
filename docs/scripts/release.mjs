@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { repository } from "../content.config.mjs";
-import { site, base } from "../site.config.mjs";
 
 const log = readFileSync("../CHANGELOG.md", "utf8");
 const release = log.match(/^## \[(v\d+\.\d+\.\d+)\]\(([^)]+)\)/m);
@@ -14,8 +13,6 @@ export const orbitSource = repository + "/blob/" + releaseTag + "/examples/orbit
 const guide = readFileSync("guides/start.md", "utf8");
 const installOrigin = "https://coppertoys.chihosin.ink";
 const download = repository + "/releases/latest/download/";
-// Preview the custom domain locally. Keep direct GitHub links on other deployments.
-const shortLinks = !site || (site === installOrigin && base === "/");
 export const installers = [
   { platform: "macOS", asset: "install.sh" },
   { platform: "Linux", asset: "install.sh" },
@@ -23,8 +20,7 @@ export const installers = [
 ].map(({ platform, asset }) => {
   const lines = guide.split("\n").filter(line => line.includes(installOrigin + "/" + asset));
   if (lines.length !== 1) throw Error("Expected one installer command for " + asset);
-  const short = lines[0];
-  const direct = short.replace(installOrigin + "/", download);
-  const command = shortLinks ? short : direct;
+  const command = lines[0];
+  const direct = command.replace(installOrigin + "/", download);
   return { platform, asset, command, direct };
 });
