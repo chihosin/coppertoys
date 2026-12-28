@@ -1,0 +1,165 @@
+---
+// One board-space projection for the three illustrated fabrication views.
+// Offsetting each group in screen Y keeps every registration hole on its axis.
+const matrix = [.43, -.17, .357, .157, 160, 180];
+const projection = `matrix(${matrix.join(" ")})`;
+const axis = ([x, y]: number[], height: number) => {
+  const [a,b,c,d,tx,ty] = matrix;
+  return `M${a*x + c*y + tx} ${b*x + d*y + ty}v${height}`;
+};
+const lift = 121;
+const corners = [[237,223.5],[393,223.5],[393,395.5],[237,395.5]];
+const holes = [[25.4,25.4],[508,38.1],[76.2,546.1],[355.6,546.1]];
+const headers = [[508,73.7,10],[508,342.9,8],[25.4,165.1,8],[25.4,393.7,6]];
+const files = ["Gerber", "Drill", "BOM", "STEP"];
+---
+<svg viewBox="0 0 640 368" aria-hidden="true" stroke="#032636" stroke-width="2" fill="none" stroke-linejoin="round">
+  <defs>
+    <g id="fab-sheet" transform={projection}>
+      <use href="#edge" stroke-width="5.6"/>
+    </g>
+    <g id="fab-holes" transform={projection}>
+      {holes.map(([cx,cy])=>(
+        <g>
+          <circle cx={cx} cy={cy} r="20" fill="url(#wf-gold)" stroke-width="3.2"/>
+          <circle cx={cx} cy={cy} r="14" fill="#052738" stroke="none"/>
+        </g>
+      ))}
+    </g>
+    <g id="fab-slot" fill="#032636" stroke="none">
+      <rect x="-8.5" y="-8.5" width="17" height="17" rx="1"/>
+      <path d="M-8 -8H8L4 -4H-4V4L-8 8Z" fill="#517686"/>
+      <path d="M-3 5H4" stroke="#d6b46d" stroke-width="2"/>
+    </g>
+    <g id="fab-headers">
+      {headers.map(([x,y,n])=>{
+        const h=n*25.4;
+        return (
+          <g transform={`translate(${x-12} ${y-12.7})`} stroke-width="3.5">
+            <path d={`M0 0L53 -64H77V${h-64}L24 ${h}H0Z`} fill="#0e2838"/>
+            <path d={`M0 0L53 -64V${h-64}L0 ${h}Z`} fill="#2b5062"/>
+            <path d={`M39 -45V${h-53}M45 -51V${h-59}`} stroke="#547584" stroke-width="2"/>
+            <g transform="translate(53 -64)">
+              <rect width="24" height={h} fill="#bed7da"/>
+              {Array.from({length:n},(_,i)=><use href="#fab-slot" x="12" y={12.7+i*25.4}/>)}
+            </g>
+          </g>
+        );
+      })}
+    </g>
+    <g id="fab-package">
+      <path d="M-78 -86L-54 -115H102V57L78 86H-78Z" stroke-width="4.4" fill="#083444"/>
+      <path d="M-78 -86L-54 -115V57L-78 86Z" stroke-width="3.5" fill="#68858c"/>
+      <path d="M-78 -70V72M-68 86H69" stroke="#ffcc69" stroke-width="6" stroke-dasharray="8 6"/>
+      <g transform="translate(24 -29)" stroke-width="3">
+        <rect x="-78" y="-86" width="156" height="172" rx="5" fill="#0c635c"/>
+        <rect x="-73" y="-81" width="146" height="162" rx="4" fill="url(#wf-metal)"/>
+        <rect x="-66" y="-74" width="132" height="148" rx="3" stroke="#758b91" stroke-width="2.1"/>
+        <g stroke="none" fill="#123443" font-family="var(--sl-font)" text-anchor="middle">
+          <text y="-28" font-size="29" font-weight="750">SIMCom</text>
+          <text y="-5" font-size="18" font-weight="650">A7680C</text>
+          <circle cx="53" cy="60" r="5"/>
+        </g>
+        <path d="M-46 14H13M-46 22H7M-46 30H18M-46 38H-15M25 14H47V36H25ZM32 15V35M39 15V35" stroke-width="3.3"/>
+      </g>
+    </g>
+    <g id="fab-part" stroke="#032636" stroke-width="2">
+      <path d="M-12 -5L-5 -13H19V-3L12 5H-12Z" fill="#0f3340"/>
+      <path d="M-5 -13H19V-3H-5Z" fill="#f4eacb"/>
+      <path d="M1 -13H13V-3H1Z" fill="#354b52"/>
+    </g>
+  </defs>
+
+  <g class="bottom">
+    <use href="#fab-sheet" y="86" fill="url(#wf-shade)" stroke="none" opacity=".6"/>
+    <use href="#fab-sheet" y="72" fill="#032636"/>
+    <use href="#fab-sheet" y="68" fill="#77c9dc"/>
+    <g transform="translate(0 68)">
+      <g transform={projection}>
+        <path d="M289 116L439 269H508M290 129L429 281H508M211 205V307L155 363V421L107 469H25M355 352L211 496H149M395 289V350L270 476H226" stroke="#28697e" stroke-width="5"/>
+        <use href="#drill" fill="#133849" stroke="none"/>
+        <use href="#land" fill="#c4f4f6" stroke="none" opacity=".55"/>
+      </g>
+      <use href="#fab-holes"/>
+    </g>
+  </g>
+  <g class="inner">
+    <use href="#fab-sheet" y="39" fill="#032636"/>
+    <use href="#fab-sheet" y="34" fill="url(#wf-gold)"/>
+    <g transform="translate(0 34)">
+      <g transform={projection}>
+        <path d="M94 497H380L461 416H508M156 480H359L419 420H493" stroke="#c77c2f" stroke-width="5"/>
+        <use href="#land" fill="#fff3be" opacity=".67" stroke="none"/>
+        <use href="#drill" fill="#744e31" stroke="#fff5bb" stroke-width="3"/>
+      </g>
+      <use href="#fab-holes"/>
+    </g>
+  </g>
+
+  <use href="#fab-sheet" y="9" fill="#032636"/>
+  <use href="#fab-sheet" y="5" fill="#53baba"/>
+  <use href="#fab-sheet" y="2" fill="#0d454b"/>
+  <use href="#fab-sheet" fill="url(#wf-mask)"/>
+  <use href="#fab-holes"/>
+  <g transform={projection}>
+    <use href="#signals" stroke="#005868" stroke-width="5"/>
+    <use href="#signals" stroke="#90e5c6" stroke-width="2.1"/>
+    <use href="#land" stroke="#06474e" stroke-width="2" fill="url(#wf-gold)"/>
+    <use href="#drill" fill="#033440" stroke="#8ccfbf" stroke-width="1.8"/>
+    <path d="M104 502H288M90 514H324M59 200V489H84M485 153V451M198 303H217" stroke="#adffff" stroke-width="2.1"/>
+    <path d="M238 232H224V210H247M381 210H404V232M381 411H404V390M224 390V411H248" stroke="#f3ffe9" stroke-width="3"/>
+    <use href="#fab-headers"/>
+    <g stroke="none">
+      <path d="M84 82L111 50H233V161L207 193H84Z" fill="#032636"/>
+      <g transform="translate(173 109)"><use href="#sim"/></g>
+      <path d="M333 47L367 6H455V81L421 123H333Z" fill="#032636"/>
+      <g transform="translate(411 54)"><use href="#usb"/></g>
+      <g transform="translate(218 546)"><use href="#antenna"/></g>
+    </g>
+    {[[138,224],[172,224],[202,224],[269,142],[307,142],[309,188],[339,188],[195,459],[212,491],[259,444],[289,444],[319,444],[357,444],[392,449],[430,453],[465,453]].map(([x,y])=><use href="#fab-part" x={x} y={y}/>)}
+    <path d="M397 500H437V518H397Z" fill="url(#wf-metal)" stroke-width="4"/>
+    <circle cx="417" cy="508" r="8" fill="#032636"/>
+    <circle cx="139" cy="448" r="10" fill="#032636" stroke="#ffcc54" stroke-width="5"/>
+  </g>
+  <g class="axes" stroke-width="1.3" stroke-dasharray="3 4">
+    {holes.slice(2).map(point => <path d={axis(point, 68)}/>)}
+    {corners.map(point => <path d={axis(point, -lift)}/>)}
+  </g>
+  <g class="module" style={`--lift: -${lift}px`}>
+    <g transform={projection}><use href="#fab-package" x="315" y="309.5"/></g>
+  </g>
+  <g transform="translate(34 162)">
+    <rect x="5" y="5" width="181" height="152" fill="#032636"/>
+    <rect width="181" height="152" fill="#fff" stroke-width="2.5"/>
+    <path d="M0 0H181V38H0Z" fill="#60dcef"/>
+    <path d="M13 10H23L27 14H36V28H13Z" fill="#ffce6d" stroke-width="1.8"/>
+    <path d="M14 17H37L35 28H12Z" fill="#ffde87" stroke-width="1.6"/>
+    <text x="48" y="26" stroke="none" fill="#032636" class="legend" font-size="18">OUTPUT</text>
+    <path d="M22 39V133M22 56H33M22 82H33M22 108H33M22 134H33" stroke="#7499a6" stroke-width="1.3"/>
+    {files.map((label,i)=>(
+      <g transform={`translate(35 ${56+i*26})`}>
+        <path d="M0 -9H9L14 -4V8H0ZM9 -9V-4H14" stroke-width="1.3" fill="#def8ff"/>
+        <path d="M3 0H11M3 4H8" stroke-width="1.2"/>
+        <text x="24" y="6" stroke="none" fill="#032636" font-size="17">{label}</text>
+        <g class="tick" style={`animation-delay: ${1.15+i*.24}s`}>
+          <circle cx="124" r="9" fill="#5de7b2" stroke-width="1.8"/>
+          <path d="M119 0L123 4L129 -3"/>
+        </g>
+      </g>
+    ))}
+  </g>
+</svg>
+<style>
+  .module { translate: 0 var(--lift); }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.specimen[data-visible]) :is(.module,.bottom,.inner) { animation: separate 1.14s var(--lag, 0s) var(--settle) both; }
+    .module { --shift: 0px; }
+    .bottom { --shift: -53px; --lag: .16s; }
+    .inner { --shift: -23px; --lag: .28s; }
+    :global(.specimen[data-visible]) .axes { animation: axes .44s .91s ease-out both; }
+    :global(.specimen[data-visible]) .tick { animation-name: tick; animation-duration: .42s; animation-fill-mode: both; transform-origin: 124px 0; }
+    @keyframes separate { from { translate: 0 var(--shift); } }
+    @keyframes axes { from { opacity: 0; } }
+    @keyframes tick { from { scale: 0; opacity: 0; } 65% { scale: 1.14; } }
+  }
+</style>

@@ -1,0 +1,26 @@
+{
+  "sha256": "696b9198fb51a30a80d2fc34905a775bb5d11a72be031e7aa07399e67b6d2cd4",
+  "blocks": [
+    "# 检查铜层连通性与走线几何",
+    "用分层图定位问题，再用 SDK 检查已保存的铜层。即使通路完整，走线分支仍可能存在锐角。两类结果需要分别评审。",
+    "## 检查已保存的板",
+    "先在 Bash 中[设置清单路径和 Board UUID](project.md)。如果工程只有一块板，运行以下命令检查库资源，并为每个非空图层生成图纸。所有输出都放在工程目录外。",
+    "对于 [Orbit](../Orbit.md#inspect-the-copper)，打开图纸目录中的 `layers/TOP.svg` 和 `layers/BOTTOM.svg`。这块板没有原理图，请跳过下一条命令。",
+    "若工程关联了原理图页，可在同一终端生成综合评审资料。",
+    "## 检查铜层连通性",
+    "将脚本保存在工程目录外，命名为 `check_copper.py`。确认已安装 SDK 设计依赖，在同一终端运行 `coppertoys python check_copper.py`。",
+    "先核对第一行和已记录的摘要。逐项排查短路、断网、走线悬空和孤立铺铜。用 `board.audit_findings()` 定位各项问题。如果工程关联了原理图页，即使四项计数均为零，仍需单独核对[原理图中的引脚分配](schematics.md)。",
+    "## 检查走线几何",
+    "在同一脚本末尾追加以下代码，再次运行。设置 `shorter_than=0` 可略过短线段筛查。夹角检查仍会覆盖分支和交叉点。",
+    "每行对应同一网络、同一图层上夹角小于 90° 的两个走线方向。按坐标和走线 ID 在分层图上定位交点，结合附近焊盘和铺铜判断是否需要改线。",
+    "![STATUS 网络改线前后的分支角度](../images/a7680c-shield-junction.png)",
+    "两个版本都通过了编辑器 DRC。中心线检查发现一处 45° 分支，增加 0.88 mm 垂直线段后，最小夹角变为 90°。详见[完整评审](../Simcom-A7680C-Shield.md#a-junction-that-passed-drc)。",
+    "## 原生操作边界",
+    "记录整个工程目录的摘要。原生编辑只能在全新的 **HALF_OFFLINE** 副本上执行。路径、工程、会话、Board、PCB 或摘要有任何不符就停止。不要操作原件、在线工程或用户窗口。",
+    "在副本上重铺铜、保存、重新打开并运行编辑器 DRC。单独检查实际铺铜是否存在短路、未连通网络、悬空端点和孤岛。将[原生检查记录（英文）](https://github.com/chihosin/coppertoys/blob/main/docs/GettingStarted.md#native-operation-limits)与评审版本一同保存。",
+    "结果一致后，[核对导出的文件](fabrication.md)。如果结果不一致，先[对照版本和信号路径](verification.md#when-checks-disagree)。要进一步分析电场或发热，可以[运行射频与热仿真](simulation.md)。",
+    "## Main 的补充检查",
+    "请先核对[安装通道](start.md#updates)。Main 中的 `quality.pad_notches` 检查焊盘与走线交界处的锐角缺口。钻孔和铺铜后的外露铜边需要单独检查，与上面的中心线夹角分开判断。参阅[检查示例](../sdk/pcb-inspection.md)和[几何检查说明](../../src/py/coppertoys/skills/coppertoys/references/quality.md)。",
+    "对于仅出现在 PCB 上的安装孔，Main 支持用 `native-check --mechanical H1` 指定机械例外并核验。该孔必须是没有电气连接的机械孔。会话归属、副本重铺铜和独立回读的要求见[原生验证流程](https://github.com/chihosin/coppertoys/blob/main/docs/NativeDesign.md#3-publish-a-copy-refill-and-reopen)。"
+  ]
+}

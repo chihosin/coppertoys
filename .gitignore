@@ -1,0 +1,12 @@
+/.venv/
+**/__pycache__/
+*.py[cod]
+**/.ruff_cache/
+**/.pytest_cache/
+**/node_modules/
+**/dist/
+/output/
+.DS_Store
+/docs/.astro/
+/docs/src/content/docs/
+/docs/public/generated/

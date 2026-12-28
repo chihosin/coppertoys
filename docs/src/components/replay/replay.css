@@ -1,0 +1,86 @@
+.replay {
+  --screen: #091722;
+  --lit: #65e1f5;
+}
+.replay-title, .replay a, .replay button, .transport, .kind {
+  display: flex; align-items: center; justify-content: center; gap: .6rem;
+}
+.replay-title { padding: 1.5rem var(--pad); justify-content: start; gap: 1.4rem; }
+.replay a { margin-left: auto; font-size: .95rem; }
+.replay a:hover { color: var(--brand); text-decoration: underline; }
+.replay .replay-title h1 { font-size: clamp(1.6rem, 3.2cqw, 2.6rem); }
+.replay .chapters {
+  display: grid; grid-template-columns: repeat(6, 1fr);
+  border-block: var(--border);
+}
+.replay .chapters button { padding: .85rem .3rem; font-size: 1rem; }
+.replay .chapters button + button { border-left: var(--border); }
+.replay .chapters span { font: .93rem var(--sl-font-mono); opacity: .85; }
+.replay button:where(:not([aria-pressed="true"])):hover { background: var(--soft); }
+.replay .chapters button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.viewer {
+  display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(20rem,1fr);
+  grid-template-rows: 1fr max-content; border-bottom: var(--border);
+}
+.canvas {
+  min-height: 0; position: relative; display: grid; place-items: center;
+  background: radial-gradient(circle, #224354 1px, transparent 1.2px) center / 20px 20px, var(--screen);
+}
+.board-scenes { display: block; width: 100%; color: var(--lit); }
+.board-scenes text { font: 19px var(--sl-font-mono); fill: currentColor; stroke: none; }
+.board-scenes [data-cue] { color: #92b6c6; }
+.board-scenes [data-cue].current { color: var(--amber); }
+.replay .transport {
+  align-self: end; justify-content: start; background: var(--paper); color: var(--ink);
+  gap: 0; border-top: 1px solid var(--ink); padding-right: 1rem;
+}
+.transport button { height: 3.25rem; width: 3.55rem; border-right: 1px solid var(--ink); }
+.transport button:hover { background: var(--soft); }
+.transport .toggle { background: var(--lit); color: var(--navy); }
+.transport .toggle:hover { background: var(--amber); }
+.toggle:not(.playing) svg:last-child, .toggle.playing svg:first-child { display: none; }
+.transport time { font: .86rem var(--sl-font-mono); white-space: nowrap; }
+.transport select {
+  margin-left: .8rem; background: var(--paper); border: 1px solid var(--ink); color: var(--ink);
+  font: .86rem var(--sl-font-mono); padding: .25em; cursor: pointer;
+}
+.transport input { flex: 1; min-width: 0; cursor: pointer; margin-inline: 1.25rem; accent-color: var(--brand); height: 2.5rem; }
+.replay .notes {
+  grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column;
+  padding: clamp(1.25rem, 2.2cqw, 2rem); border-left: var(--border);
+}
+.kind { justify-content: start; font: .87rem var(--sl-font-mono); color: var(--brand); }
+.kind::before { content: ""; background: var(--amber); border: 1px solid var(--ink); width: .75rem; height: .75rem; }
+.replay .notes h2 { font-size: clamp(1.75rem, 2.55cqw, 2.2rem); line-height: 1.25; margin-block: 1.4rem .8rem; }
+.notes p { color: var(--sub); font-size: 1rem; }
+.notes div { margin: 1.6rem 0; border-top: 1px solid var(--line); }
+.notes button { padding: .85rem .5rem; border-bottom: 1px solid var(--line); width: 100%; font-size: .94rem; }
+.notes button::before { content: ""; width: .6rem; height: .6rem; border: 1px solid; }
+.notes button[aria-pressed="true"]::before { background: var(--amber); border-color: var(--navy); }
+.notes button code { margin-left: auto; font: .88rem var(--sl-font-mono); }
+.notes a { margin: auto auto 0 0; color: var(--brand); }
+/* All six panels size the same grid cell so the scrubber stays put on chapter changes. */
+@media (width > 57rem) {
+  .replay .notes[hidden] { display: flex; visibility: hidden; }
+}
+@media (max-width: 57rem) {
+  .viewer { display: block; }
+  .replay .notes { border-left: 0; border-top: var(--border); }
+  .replay .notes[hidden] { display: none; }
+  .replay .chapters button { font-size: .92rem; }
+  .replay .notes h2 { margin-top: .7rem; }
+  .notes div { margin: 1rem 0; }
+}
+@media (max-width: 43rem) {
+  .replay-title { padding: 1rem; gap: .5rem; }
+  .replay-title .eyebrow { display: none; }
+  .replay .chapters { grid-template-columns: repeat(3,1fr); }
+  .replay .chapters button { padding: .6rem 0; gap: .35rem; }
+  .replay .chapters button:nth-child(4) { border-left: 0; }
+  .replay .chapters button:nth-child(n+4) { border-top: var(--border); }
+  .replay .chapters span, .transport time { font-size: .74rem; }
+  .transport button { width: 2.8rem; height: 2.8rem; }
+  .transport input { margin-inline: .7rem; }
+  .transport select { margin-left: .4rem; font-size: .75rem; }
+  .replay a { font-size: .85rem; }
+}

@@ -1,0 +1,242 @@
+---
+import Copy from "@lucide/astro/icons/copy";
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Roll from "./Roll.astro";
+import { localeRoot } from "../paths";
+
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+const orbit = base + "/examples/orbit/#";
+const prompts = [
+  {
+    id: "trace", label: t("Trace a net", "追踪信号"),
+    prompt: t("Which pads does CH06 connect on Orbit? Give the source line numbers. Keep the project read-only.",
+      "只读检查 Orbit 的 CH06。它连接了哪两个焊盘？请给出源记录的行号。"),
+    tool: "native-index --net CH06",
+    reply: t("CH06 connects U1 pin 6 to R6 pin 1. The two PAD_NET records are on lines 83 and 195 of orbit.epcb2.",
+      "CH06 从 U1 的 6 脚接到 R6 的 1 脚。对应的两条 PAD_NET 记录在 orbit.epcb2 的第 83 行和第 195 行。"),
+    href: orbit + "inspect-the-copper",
+  },
+  {
+    id: "audit", label: t("Check copper", "检查连通性"),
+    prompt: t("Check Orbit for shorts, disconnected nets and open ends. Count the pads, track segments and vias.",
+      "检查 Orbit 是否存在短路、断网或走线悬空，并统计焊盘、走线段和过孔的数量。"),
+    tool: "CopperBoard.audit()",
+    reply: t("I checked 73 pads, 152 track segments and 33 vias. I found no shorts, disconnected nets or open ends in the saved geometry.",
+      "检查了 73 个焊盘、152 段走线和 33 个过孔。已保存的铜层中没有发现短路、断网或悬空端点。"),
+    href: orbit + "inspect-the-copper",
+  },
+  {
+    id: "layers", label: t("View layers", "查看分层图"),
+    prompt: t("Export Orbit’s layers as SVGs to a new folder outside the project. Which drawings show the return path from R6?",
+      "把 Orbit 各层导出为 SVG，放到工程外的新目录里。要看 R6 的回流路径，应该打开哪两张图？"),
+    tool: "ctc pcb-svg --views layers",
+    reply: t("In TOP.svg, follow R6 pin 2 to the nearby via. In BOTTOM.svg, that via joins the ground ring around the board.",
+      "在 TOP.svg 中，从 R6 的 2 脚沿走线找到旁边的过孔。再打开 BOTTOM.svg，这个过孔接到了沿板边一圈的地环。"),
+    href: base + "/docs/inspection/#review-a-saved-board",
+  },
+  {
+    id: "model", label: t("Preview 3D", "预览 3D 模型"),
+    prompt: t("Create a rotatable 3D preview of Orbit in a new folder outside the project. How do I see the underside?",
+      "在工程外的新目录里生成能旋转的 Orbit 3D 预览，告诉我怎么看板子背面。"),
+    tool: "ctc glb --html",
+    reply: t("Open orbit.html and select Bottom to see the return ring. The preview shows a bare board because Orbit has no component models.",
+      "打开 orbit.html，选择 Bottom 就能看到背面的回流环。Orbit 没有提供器件模型，所以预览中只有裸板。"),
+    href: orbit + "rotate-the-board",
+  },
+  {
+    id: "films", label: t("Verify Gerbers", "核对制造文件"),
+    prompt: t("Export Orbit’s Gerbers and drill files outside the project in a new folder. Verify them and identify the two drill files.",
+      "将 Orbit 的 Gerber 和钻孔文件导出到工程外的新目录，重新计算并比对。两个钻孔文件有什么区别？"),
+    tool: "ctc fab · ctc fab --verify",
+    reply: t("The files match the recalculation. orbit-PTH.drl contains plated holes, and orbit-NPTH.drl contains the non-plated mounting holes.",
+      "导出文件与重新计算的结果一致。orbit-PTH.drl 包含金属化孔，orbit-NPTH.drl 包含非金属化安装孔。"),
+    href: orbit + "check-fabrication-files",
+  },
+  {
+    id: "heat", label: t("Find hotspots", "定位热点"),
+    prompt: t("In the Orbit thermal example, which part gets hottest? Why does U1 stay cooler even though it dissipates more power?",
+      "Orbit 教程的热仿真中，哪个器件最热？为什么 U1 的功耗更大，温度反而更低？"),
+    tool: "KiTherm · results.json",
+    reply: t("R6 peaked at 108.1 °C while U1 reached 70.4 °C. U1 spreads heat through a large center pad and nine vias. R6 and R7 sit close together on small pads.",
+      "模拟中 R6 最热，达到 108.1 °C，U1 为 70.4 °C。U1 有大面积中心焊盘和 9 个过孔帮助散热，而 R6 与 R7 相邻，焊盘也更小。"),
+    href: orbit + "which-part-gets-hottest",
+  },
+  {
+    id: "loads", label: t("Compare heat loads", "对比热负载"),
+    prompt: t("Compare the two Orbit simulations. How much did the peak temperature change when the 0.18 W load moved from R7 to R19?",
+      "对比 Orbit 的两次热仿真，把 R7 上的 0.18 W 热负载移到 R19，峰值温度下降了多少？"),
+    tool: "KiTherm · T_max_C",
+    reply: t("The simulated peak fell by 15.5 °C, from 108.1 °C to 92.6 °C. The layout and cooling stayed the same. Both runs dissipated 0.81 W.",
+      "模拟峰值从 108.1 °C 降到 92.6 °C，下降了 15.5 °C。两次仿真的布局和散热条件相同，总功耗都是 0.81 W。"),
+    href: orbit + "what-if-the-hot-channels-are-farther-apart",
+  },
+];
+---
+<section class="section agent" id="prompts" aria-labelledby="prompt-heading">
+  <span class="eyebrow">{t("Example prompts", "提示词示例")}</span>
+  <h2 id="prompt-heading">{t("What to ask your agent", "可以这样问 AI 助手")}</h2>
+  <p class="intro">
+    {zh ? (
+      <><a href={base + "/docs/agent/#install-the-skill"}>安装 Skill</a> 后，在新会话里提供 <a href={base + "/docs/start/#quick-start"}>Orbit 示例工程</a>的路径。选一个任务，查看示例回答，或复制提示词亲自试试。</>
+    ) : (
+      <><a href={base + "/docs/agent/#install-the-skill"}>Install the Skill</a> and share the path to your <a href={base + "/docs/start/#quick-start"}>Orbit project</a> in a new session. Pick a task to see a sample reply and copy the prompt.</>
+    )}
+  </p>
+  <div class="prompt-browser">
+    <div class="tasks" role="tablist" aria-label={t("PCB tasks", "PCB 任务")} aria-orientation="vertical">
+      {prompts.map(({id,label},i) => (
+        <button role="tab" type="button" id={"task-"+id} aria-controls={"prompt-"+id} aria-selected={i===0} tabindex={i===0 ? 0 : -1}>
+          <Roll>{label}</Roll><i class="pixel-arrow" aria-hidden="true"></i>
+        </button>
+      ))}
+    </div>
+    <div class="conversations">
+      {prompts.map(({id,prompt,tool,reply,href},i) => (
+        <div role="tabpanel" class="conversation" id={"prompt-"+id} aria-labelledby={"task-"+id} hidden={i!==0}>
+          <p class="question">{prompt}</p>
+          <div class="source"><i aria-hidden="true"></i>{tool}</div>
+          <p class="reply">{reply}</p>
+          <div class="prompt-actions">
+            <button type="button" data-copied={t("Copied", "已复制")} data-selected={t("Text selected", "已选中文本")}>
+              <Copy size={16} aria-hidden="true" /><span aria-live="polite">{t("Copy prompt", "复制提示词")}</span>
+            </button>
+            <a href={href}>{t("View steps", "查看步骤")}<ArrowUpRight size={16}/></a>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<script>
+  const browser = document.querySelector(".prompt-browser")!;
+  const tabs = Array.from(browser.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  function activate(current: HTMLButtonElement) {
+    for (const tab of tabs) {
+      const active = tab === current;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")!)!.hidden = !active;
+    }
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activate(tab));
+    tab.addEventListener("keydown", event => {
+      const next = {
+        ArrowUp: index - 1, ArrowLeft: index - 1,
+        ArrowDown: index + 1, ArrowRight: index + 1,
+        Home: 0, End: tabs.length - 1,
+      }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      const target = tabs[(next + tabs.length) % tabs.length];
+      activate(target);
+      target.focus();
+    });
+  });
+
+  for (const panel of browser.querySelectorAll(".conversation")) {
+    const copy = panel.querySelector("button")!;
+    const prompt = panel.querySelector(".question")!;
+    const status = copy.querySelector("span")!;
+    const label = status.textContent;
+    let reset: number;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(prompt.textContent!);
+        status.textContent = copy.dataset.copied!;
+      } catch {
+        window.getSelection()?.selectAllChildren(prompt);
+        status.textContent = copy.dataset.selected!;
+      }
+      clearTimeout(reset);
+      reset = window.setTimeout(() => { status.textContent = label; }, 1800);
+    });
+  }
+</script>
+
+<style>
+  .agent { scroll-margin-top: var(--sl-nav-height); }
+  .agent h2 { margin-bottom: 1.15rem; }
+  .agent .intro { max-width: 40em; margin-bottom: 1.5rem; text-wrap: balance; }
+  .agent .intro a { color: var(--brand); text-decoration: underline; text-underline-offset: .18em; }
+  .agent .intro a:hover { background: var(--accent); color: var(--ink); }
+  .prompt-browser {
+    display: grid; grid-template-columns: 1fr 2fr;
+    border: var(--border);
+  }
+  .tasks {
+    display: grid; grid-auto-rows: 1fr;
+    border-right: var(--border); gap: var(--rule); background: var(--ink);
+  }
+  .tasks button {
+    display: flex; justify-content: space-between; align-items: center;
+    min-height: clamp(3.55rem, 5cqw, 4.45rem); padding: .75rem 1.1rem;
+    text-align: left; text-transform: uppercase; background: var(--paper);
+    font: .98rem/1.3 var(--display); letter-spacing: .025em;
+  }
+  .tasks button:lang(zh) { font-weight: 620; }
+  .tasks button:hover { background: var(--soft); }
+  .tasks button[aria-selected=true] { background: var(--accent); }
+  .tasks i { display: none; }
+  .tasks button[aria-selected=true] i { display: block; font-size: .8rem; }
+  .tasks button:focus-visible { outline: 2px solid var(--ink); outline-offset: -5px; }
+  .conversations {
+    display: grid; place-items: center; padding: clamp(1.5rem, 3cqw, 3rem);
+    background:
+      linear-gradient(var(--grid) 1px, transparent 1px) center / 40px 40px,
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px) center / 40px 40px,
+      var(--soft);
+  }
+  .conversation {
+    grid-area: 1 / 1; width: min(100%, 30rem);
+    padding: 1.5rem; border: var(--border); background: white;
+    box-shadow: 4px 4px var(--ink); font-size: .98rem;
+    overflow-wrap: anywhere;
+  }
+  /* Reserve the tallest conversation's space so switching prompts never moves the footer. */
+  .conversation[hidden] { display: block; visibility: hidden; }
+  .question {
+    width: fit-content; max-width: 92%; margin-left: auto;
+    padding: .55rem .8rem; background: var(--accent);
+    text-align: left; user-select: all;
+  }
+  .source {
+    display: flex; align-items: center; gap: .5rem; margin: 1.55rem 0 .65rem;
+    color: var(--sub); font: .8rem/1.4 var(--sl-font-mono);
+  }
+  .source i {
+    flex: none; width: 4px; height: 4px; margin-inline: 7px; border-radius: 50%;
+    background: var(--brand); box-shadow: -7px 0 var(--line), 7px 0 var(--ink);
+  }
+  .prompt-actions {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: .85rem 0 -.45rem; color: var(--brand); font-size: .85rem;
+  }
+  .prompt-actions :is(a,button) {
+    display: inline-flex; gap: .4rem; align-items: center; padding-block: .5rem;
+  }
+  .prompt-actions :is(a,button):hover { color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
+  @media (prefers-reduced-motion: no-preference) {
+    .tasks button { transition: background-color 180ms ease; }
+    .conversation:not([hidden]) .question { animation: appear 250ms var(--snap) both; }
+    .conversation:not([hidden]) .reply { animation: appear 300ms 160ms var(--snap) both; }
+    @keyframes appear { from { opacity: 0; translate: 0 5px; } }
+  }
+  @container (max-width: 47rem) {
+    .prompt-browser { grid-template-columns: minmax(0, 1fr); }
+    .tasks { grid-template-columns: repeat(2,minmax(0,1fr)); border: 0; border-bottom: var(--border); }
+    .tasks button {
+      min-height: 2.9rem; padding: .5rem clamp(.45rem, 2.5cqw, .9rem); font-size: .84rem;
+    }
+    .tasks button:last-child { grid-column: 1 / -1; justify-content: center; }
+    .tasks button[aria-selected=true] i { display: none; }
+    .conversations { padding: 1.75rem 1rem; grid-template-columns: minmax(0, 1fr); }
+    .conversation { padding: 1rem; font-size: .91rem; }
+    .source { margin-top: 1rem; font-size: .75rem; }
+    .prompt-actions :is(a,button) { min-height: 2.75rem; }
+  }
+</style>

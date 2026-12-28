@@ -1,0 +1,18 @@
+{
+  "sha256": "472b43c5076ed1fed8588054dad8f4ab20125e74d6a66ed0c584fc20e0bb654b",
+  "blocks": [
+    "# 调整布局前核对设计约束",
+    "先核对[原理图连接](schematics.md)。在 A7680C 扩展板上，射频馈线需要连续的回流路径，天线区域则需要四层禁铜。检查重铺后的板子之前，先对照[走线和铺铜范围](../Simcom-A7680C-Shield.md#routing-around-the-antenna)。",
+    "## 从约束开始",
+    "先[读取已保存的工程](project.md)。将[原理图引脚](../Schematic.md)与实际焊盘对应，检查[封装](../Library.md)，固定接插件、安装孔并保留天线净空。[A7680C 扩展板](../Simcom-A7680C-Shield.md#from-schematic-to-placement)上的 USB-C 仅内移 0.06 mm 就改变了板边间距。",
+    "## 查询网络",
+    "沿用[工程索引](project.md)步骤中的 `MANIFEST` 和 `BOARD`。在 Bash 中填入板上实际的位号和网络名。下面的脚本需要 SDK 的设计依赖。",
+    "把以下脚本保存到工程目录外，命名为 `inspect_net.py`。运行 `coppertoys python inspect_net.py`，查询顶层和该网络适用的规则。",
+    "先核对第一份结果中的 Board 和 PCB 标识。使用线宽和间距数值前，检查第二份结果的 `unresolved` 字段。如果规则取决于区域或另一条网络，请明确指定[规则的适用范围](../PCB.md#rule-scope)。",
+    "## 读取 Orbit 的焊盘",
+    "动画中的焊盘与图层查询使用设计 API。将 `MANIFEST` 设为生成的 [Orbit 清单路径](../Orbit.md#inspect-the-copper)，导出为 Python 进程可读取的环境变量。将以下代码保存为 `trace.py`，运行 `coppertoys python trace.py`。",
+    "预期先输出 `CH06`，再输出 `(1, 2) 152`。两层铜的图层编号为 1 和 2，152 是全板的走线段总数。",
+    "## 预览候选方案",
+    "1. 固定连接器和安装孔，保留禁布区。依据实际叠层规划走线和回流路径。\n2. 对照[已保存的版本](projects.md)逐项查看预览，核对图层和单位。具体方法见 [PCB 编辑预览（英文）](../PCB.md#before-editing)。\n3. 如果源目录摘要变化，放弃当前预览，重新开始。确认摘要一致后，[在全新副本上进行原生检查](inspection.md#native-operation-limits)，再核对重铺后的铜层。"
+  ]
+}

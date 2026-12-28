@@ -1,0 +1,29 @@
+name: Nightly builds
+on:
+  schedule:
+    - cron: '23 18 * * *' # 02:23 China Standard Time
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly-builds
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: github.repository == 'chihosin/coppertoys' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/coppertoys.yml
+
+  publish:
+    needs: qualify
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/rolling-build.yml
+    with:
+      channel: nightly
+      source_sha: ${{ github.sha }}
+      ci_run: ${{ github.run_id }}

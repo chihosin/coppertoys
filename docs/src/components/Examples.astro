@@ -1,0 +1,59 @@
+---
+import Roll from "./Roll.astro";
+import Action from "./Action.astro";
+import { localeRoot } from "../paths";
+import Landing from "./Landing.astro";
+import Showcase from "./motion/Showcase.astro";
+import SceneNotes from "./motion/SceneNotes.astro";
+import OrbitTrace from "./OrbitTrace.astro";
+import { orbitSource } from "../../scripts/release.mjs";
+
+interface Props { zh?: boolean }
+const { zh = false } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+const title = t("Examples", "项目案例");
+const description = t(
+  "Trace the A7680C Shield design and its simulated fields, or build the Orbit test board locally in Python.",
+  "查看 A7680C 扩展板的布局、走线与仿真结果，或在本地用 Python 生成 Orbit 双层测试板。"
+);
+const study = base + "/examples/a7680c/";
+---
+
+<Landing zh={zh} title={title} description={description}>
+  <div class="studies">
+    <div class="study-intro">
+      <h1 id="_top" tabindex="-1">{title}</h1>
+      <nav aria-label={title}><a href="#shield"><Roll>01 / A7680C</Roll></a><a href="#orbit"><Roll>02 / Orbit</Roll></a></nav>
+    </div>
+    <section class="study" id="shield">
+      <div class="study-copy">
+        <span class="eyebrow">{t("01 · Four-layer LTE board","01 · 四层 LTE 扩展板")}</span>
+        <h2>A7680C Shield</h2>
+        <p>{t("Explore the placement of 54 parts. The animation illustrates selected routes and replays saved RF and thermal results.", "54 个器件，哪些要先固定？跟随动画查看布局与走线示意，再对照已保存的射频与热仿真结果。")}</p>
+      </div>
+      <Showcase zh={zh}/>
+      <div class="study-links">
+        <SceneNotes zh={zh} />
+        <div class="actions">
+          <Action href={study}>{t("Read the case", "阅读案例")}</Action>
+          <Action href={study+"motion/"} icon="play">{t("Play 1:12", "播放 1:12")}</Action>
+        </div>
+      </div>
+    </section>
+    <section class="study" id="orbit">
+      <div class="study-copy">
+        <span class="eyebrow">{t("02 · Two-layer tutorial", "02 · 双层板教程")}</span>
+        <h2>Orbit</h2>
+        <p>{t("Pick one of the 24 channels to trace its copper from the hub to a resistor. Then build the same test board locally with Python, inspect the layers and compare thermal runs.", "任选一条通道，从中心焊盘追到对应的电阻。跟随教程，在本地用 Python 生成这块 24 通道测试板，检查铜层并对比两次热仿真。")}</p>
+      </div>
+      <OrbitTrace zh={zh}/>
+      <div class="study-links">
+        <div class="actions">
+          <Action href={base+"/examples/orbit/"}>{t("Start tutorial", "动手试试")}</Action>
+          <Action href={orbitSource} icon="external">{t("Source", "示例源码")}</Action>
+        </div>
+      </div>
+    </section>
+  </div>
+</Landing>

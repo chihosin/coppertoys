@@ -1,0 +1,147 @@
+---
+import Expand from "@lucide/astro/icons/expand";
+import X from "@lucide/astro/icons/x";
+import { repository } from "../../content.config.mjs";
+import { localeRoot, root } from "../paths";
+import Action from "./Action.astro";
+import Board from "./Board.astro";
+
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+const cases = [
+  {
+    id: "shield", title: "A7680C Shield", cover: "a7680c-shield-drawing.svg",
+    alt: t("Four-layer LTE shield with stacking headers and a SIM socket", "带双排插座和 SIM 卡座的四层 LTE 扩展板"),
+    detail: t("Explore the 54-part layout, trace the RF feed and see how switching to USB‑C shifts the simulated hotspot.",
+      "查看 54 个器件的布局，追踪射频馈线，再看改用 USB‑C 供电后仿真热点如何移动。"),
+    href: base + "/examples/a7680c/", action: t("Read the case", "阅读案例"),
+    gallery: Board,
+  },
+  {
+    id: "orbit", title: t("Orbit test board", "Orbit 测试板"), cover: "orbit-layers.svg",
+    alt: t("Orbit with its 24 radial channels lifted above the ground ring", "Orbit 的 24 条放射状走线与下方的接地环"),
+    detail: t("Build a two-layer board in Python. Trace one of 24 channels from the hub to its resistor and ground return.",
+      "用 Python 生成双层圆板。从 24 条通道中任选一条，追踪信号和回流路径。"),
+    href: base + "/examples/orbit/", action: t("View tutorial", "查看教程"),
+  },
+  {
+    id: "line", title: t("50 Ω microstrip", "50 Ω 微带线"), cover: "microstrip.svg",
+    alt: t("Microstrip above a ground plane, with measurement planes 30 mm apart", "微带线与下方的地平面，两个测量面相距 30 mm"),
+    detail: t("Simulate a reference line in openEMS. Compare signals 30 mm apart to study impedance and delay.",
+      "用 openEMS 仿真参考微带线。在相距 30 mm 的两个截面采样，分析阻抗和延迟。"),
+    href: repository + "/blob/main/packages/coppertoys_openems/README.md#try-a-reference-line",
+    action: t("View experiment", "查看实验步骤"),
+  },
+];
+---
+<section class="section cases" id="cases" aria-labelledby="cases-heading">
+  <span class="eyebrow">{t("Case studies", "实板案例")}</span>
+  <h2 id="cases-heading">{t("From layout to simulation", "从布局到仿真")}</h2>
+  <div class="case-grid">
+    {cases.map(({ id, title, cover, alt, detail, action, href, gallery: Gallery }) => {
+      const src = root + "/generated/" + cover;
+      return (
+        <article>
+          <h3>{title}</h3>
+          <a class="cover" href={src} aria-haspopup="dialog" aria-controls={"preview-"+id}
+            aria-label={zh ? "放大查看 " + title : "Enlarge " + title}>
+            <img data-src={src} alt={alt} decoding="async" hidden />
+            <noscript><img src={src} alt={alt} loading="lazy" /></noscript>
+            <Expand size={17} aria-hidden="true"/>
+          </a>
+          <p>{detail}</p>
+          <Action href={href}>{action}</Action>
+          <dialog id={"preview-"+id} aria-label={title} closedby="any">
+            <form method="dialog">
+              <strong>{title}</strong>
+              <button aria-label={t("Close", "关闭")}><X size={21}/></button>
+            </form>
+            {Gallery ? <Gallery zh={zh}/> : <img class="enlarged" src={src} alt={alt} loading="lazy" />}
+          </dialog>
+        </article>
+      );
+    })}
+  </div>
+</section>
+
+<script>
+  // Keep case artwork off the critical path, including on tall mobile pages.
+  const observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      const img = target.querySelector("img")!;
+      img.src = img.dataset.src!;
+      img.hidden = false;
+      observer.unobserve(target);
+    }
+  }, { rootMargin: "160px 0px" });
+  for (const image of document.querySelectorAll(".case-grid img[data-src]")) {
+    observer.observe(image.parentElement!);
+  }
+  for (const cover of document.querySelectorAll<HTMLAnchorElement>(".case-grid .cover")) {
+    const dialog = cover.parentElement!.querySelector("dialog")!;
+    cover.addEventListener("click", event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      dialog.showModal();
+    });
+  }
+</script>
+
+<style>
+  .cases {
+    --dots: radial-gradient(circle, #388398 1px, transparent 1.25px) center / 32px 32px, var(--soft);
+    scroll-margin-top: var(--sl-nav-height);
+    border-bottom: var(--border);
+  }
+  .cases h2 { margin-bottom: clamp(1.3rem, 1.8cqw, 1.65rem); }
+  .case-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); column-gap: clamp(.55rem, .8cqw, .75rem); }
+  article {
+    display: grid; grid-row: span 4; grid-template-rows: subgrid; grid-template-columns: minmax(0,1fr);
+    border: var(--border); background: white;
+  }
+  .case-grid h3, .case-grid p { padding-inline: clamp(.85rem, 1.1cqw, 1rem); }
+  .case-grid h3 { font-size: clamp(1.2rem, 1.9cqw, 1.65rem); padding-block: 1.1rem; }
+  .case-grid p { padding-block: clamp(1rem, 2cqw, 1.7rem); font-size: clamp(.96rem, 1.32cqw, 1.125rem); }
+  .cover {
+    position: relative; display: grid; place-items: center; aspect-ratio: 1.4; width: 100%;
+    background: var(--dots); border-block: var(--border); overflow: clip; cursor: zoom-in;
+  }
+  .cover img { position: absolute; width: 94%; height: 94%; object-fit: contain; border: none; }
+  .cover :global(svg) { position: absolute; right: .65rem; bottom: .65rem; }
+  article > :global(.action) {
+    width: 100%; padding: 0; gap: 0; background: white;
+    border: 0; border-top: var(--border); font-size: .94rem;
+  }
+  article > :global(.action .roll) { flex: 1; text-align: center; }
+  article > :global(.action:is(:hover,:focus-visible)) { background: var(--accent); }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .cover img { transition: scale .45s var(--snap); }
+    .cover:hover img { scale: 1.055; }
+    article > :global(.action) { transition: background-color .25s ease; }
+  }
+  @container (width < 44rem) {
+    .case-grid { grid-template-columns: minmax(0,1fr); gap: 1.2rem; }
+    article { grid-row: auto; grid-template-rows: auto; }
+    .case-grid h3 { font-size: 1.35rem; }
+    .cover { max-height: 19rem; }
+  }
+
+  :global(html:has(.case-grid dialog[open])) { overflow: hidden; }
+  dialog {
+    width: min(50rem, 100% - 2rem); max-height: calc(100dvh - 2rem);
+    padding: 0; margin: auto; border: var(--border); background: white;
+    color: var(--ink); box-shadow: .35rem .35rem var(--ink); overscroll-behavior: contain;
+  }
+  dialog::backdrop { background: rgb(3 38 54 / 55%); }
+  dialog form {
+    display: flex; align-items: center; justify-content: space-between; padding-left: 1rem;
+    background: var(--paper); border-bottom: var(--border);
+  }
+  dialog strong { font: 1.1rem var(--headline); text-transform: uppercase; }
+  dialog button { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border-left: var(--border); }
+  dialog button:hover { background: var(--accent); }
+  .enlarged { display: block; width: 100%; max-height: 75dvh; object-fit: contain; border: 0; background: var(--dots); }
+</style>

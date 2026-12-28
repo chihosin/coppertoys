@@ -1,0 +1,180 @@
+---
+import { root } from "../../paths";
+const { zh } = Astro.props;
+const asset = (name: string) => root + "/generated/a7680c-shield-" + name + ".png";
+// Coordinates follow the published illustrations at 840 units wide.
+const parts = [
+  { name: "SIM", x: 497, y: 103, w: 86, h: 95, line: "M108 150H298" },
+  { name: "USB-C", x: 663, y: 90, w: 63, h: 55, line: "M733 115H535" },
+  { name: "A7680C", x: 597, y: 206, w: 112, h: 126, line: "M733 267H518" },
+];
+const nets = [
+  { label: "RF", color: "#ffcc50", paths: ["M196 308H184L164 328V437"] },
+  { label: "USB D±", color: "#48dcff", paths: ["M541 166L544 169V220L584 260H633", "M550 166L548 169V218L586 256H633"] },
+  { label: "5 V", color: "#ff8862", paths: ["M791 244H701L578 368H550"] },
+];
+const maps = [
+  { id: "rf", image: "field", height: 799, width: 1600, crops: [44,558,1072], y: 109, w: 484, h: 518,
+    scale: ["−60 dB", "0 dB"], legend: '262 741 384 14',
+    labels: ["900 MHz","1.8 GHz","2.6 GHz"] },
+  { id: "thermal", image: "thermal", height: 1372, width: 2048, crops: [86,1066], y: 138, w: 896, h: 960,
+    scale: ["25 °C", "125 °C"], legend: '342 1305 1348 20',
+    labels: [zh ? "5 V 排针" : "5 V header", "USB-C"] },
+];
+---
+<svg class="board-scenes" viewBox="0 0 840 500" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <image id="assembly" href={asset("assembly")} width="840" height="466"/>
+    <image id="copper" href={asset("routing")} width="840" height="508.6"/>
+    <clipPath id="pcb"><rect x="18" y="50" width="805" height="411"/></clipPath>
+    <path id="edge" d="M31 431V64Q31 57 38 57H78Q85 57 85 64V91Q85 98 92 98H344Q351 98 351 91V64Q351 57 358 57H396Q404 57 404 64V428L393 438H313L295 456H66L49 438H38Q31 438 31 431Z"/>
+    <!-- Select the bright pad and trace colors from the palette of the published copper plot. -->
+    {["0 9 0 0 -3.6", "9 9 0 0 -15.5"].map((alpha,i) => (
+      <filter id={i ? "pads" : "tracks"} color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+        <feColorMatrix type="matrix" values={"1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  " + alpha}/>
+      </filter>
+    ))}
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M-1 1L1-1M0 10L10 0M9 11L11 9" stroke="#ffcc50" stroke-width="2" opacity=".65"/>
+    </pattern>
+    <g id="target" fill="none" stroke-width="2">
+      <circle r="23" stroke="currentColor"/>
+      <path d="M-31 0h15M16 0h15M0-31v15M0 16v15" stroke="white"/>
+    </g>
+  </defs>
+
+  <g data-scene="placement">
+    <g transform="translate(-200 -4)">
+      <clipPath id="bare"><rect x="435" y="52" width="371" height="406"/></clipPath>
+      <g clip-path="url(#bare)"><use href="#assembly" x="400"/></g>
+      <clipPath id="fixed">
+        <path d="M444 158h35v267h-35zM762 94h35v333h-35zM500 412h166v31H500z"/>
+      </clipPath>
+      <use href="#assembly" clip-path="url(#fixed)"/>
+      {parts.map(({x,y,w,h},i) => (
+        <g>
+          <clipPath id={"part-"+i}><rect x={x} y={y} width={w} height={h}/></clipPath>
+          <g data-drop={i}><use href="#assembly" clip-path={"url(#part-"+i+")"}/></g>
+        </g>
+      ))}
+      <g data-fade="2.55 2.86" clip-path="url(#bare)"><use href="#assembly"/></g>
+    </g>
+    {parts.map(({name,x,y,w,h,line},i) => (
+      <g data-cue={i}>
+        <rect x={x-205} y={y-9} width={w+10} height={h+10} stroke="currentColor" stroke-dasharray="6 4" fill="none"/>
+        <path d={line} stroke="currentColor" stroke-width="1.5"/>
+        <text x={i ? 738 : 103} y={i===0 ? 155 : i===1 ? 120 : 272} text-anchor={i ? "start" : "end"}>{name}</text>
+      </g>
+    ))}
+    <text x="420" y="478" text-anchor="middle">L1 / TOP</text>
+  </g>
+
+  <g data-scene="routing pours" display="none">
+    <text x="32" y="34">L1 / TOP</text>
+    <text x="807" y="34" text-anchor="end">L4 / BOTTOM · MIRRORED</text>
+    <g clip-path="url(#pcb)">
+      <use href="#copper" opacity=".27"/>
+      <g fill="none" stroke="#5bbbc0" opacity=".65">
+        <use href="#edge"/><use href="#edge" transform="translate(840 0) scale(-1 1)"/>
+      </g>
+      <use href="#copper" filter="url(#pads)"/>
+      <g data-scene="routing">
+        <use href="#copper" filter="url(#tracks)" data-fade="2.68 2.99"/>
+        {nets.map(({color,paths},i) => paths.map(d => (
+          <g stroke={color} stroke-linejoin="round" stroke-linecap="round" fill="none">
+            <path d={d} pathLength="1" stroke-dasharray="1" stroke-width={i===1 ? 4 : 13} opacity=".23" data-draw={i}/>
+            <path d={d} pathLength="1" stroke-dasharray="1" stroke-width={i===1 ? 2 : 3} data-draw={i}/>
+          </g>
+        )))}
+        <clipPath id="trunk">
+          <rect data-trunk="" x="798" y="140" width="0" height="240"/>
+        </clipPath>
+        <g clip-path="url(#trunk)">
+          <use href="#copper" filter="url(#tracks)"/>
+        </g>
+      </g>
+      <g data-scene="pours">
+        <use href="#copper" filter="url(#tracks)"/>
+        <clipPath id="flood"><circle data-flood="" cx="223" cy="200"/><circle data-flood="" cx="617" cy="200"/></clipPath>
+        <use href="#copper" clip-path="url(#flood)"/>
+        <g data-fade="1 1.35">
+          <rect x="195" y="328" width="77" height="38" stroke="#ff8862" stroke-width="2" stroke-dasharray="5 3" fill="#ff886230"/>
+          <path d="M195 337L134 301H85" stroke="#ff8862" fill="none"/>
+          <text x="85" y="294" style="fill:#ffab79">VBAT</text>
+        </g>
+        <g data-fade="2 2.5">
+          <path d="M75 384H292V437L278 452H75ZM545 384H762V452H562L545 435Z" fill="url(#hatch)" stroke="#ffcc50"/>
+        </g>
+      </g>
+    </g>
+    <g data-scene="routing">
+      {nets.map(({label,color},i) => (
+        <g data-cue={i} style={"color:"+color} transform={"translate("+(255+145*i)+" 486)"}>
+          <rect x="-18" y="-11" width="11" height="11" fill={color}/><text>{label}</text>
+        </g>
+      ))}
+    </g>
+    <text data-scene="pours" x="420" y="486" text-anchor="middle">GND / VBAT / ANTENNA</text>
+  </g>
+
+  <g data-scene="checks" display="none">
+    <text x="35" y="38">L4 / STATUS</text>
+    <text x="805" y="38" text-anchor="end">DRC · 0</text>
+    <clipPath id="detail"><rect x="40" y="72" width="760" height="360" rx="6"/></clipPath>
+    <g fill="none" stroke-linejoin="round" clip-path="url(#detail)">
+      <rect width="840" height="500" fill="#21665c"/>
+      {["#081721","#91ddc3"].map((color,i) => (
+        <g stroke={color} stroke-width={i ? 16 : 50}>
+          <path d="M175 43L320 188H710M300 462L415 347H810"/>
+          <path data-branch="" d="M145 462L419 188"/>
+          <circle cx="710" cy="188" r="19" fill="#091722"/>
+        </g>
+      ))}
+      <g stroke="#ff8862" stroke-width="4" data-before="">
+        <path d="M353 188A66 66 0 0 0 372 235"/>
+        <text x="307" y="250" style="fill:#ff986e">45°</text>
+      </g>
+      <g stroke="#ffcc50" stroke-width="2" data-fade="1.5 1.8">
+        <path d="M349 188H462M349 287H462M451 188V287M444 198L451 188L458 198M444 277L451 287L458 277"/>
+        <text x="472" y="245" style="fill:#ffcc50">0.88 mm</text>
+      </g>
+      <g data-fade="2 2.35">
+        <path d="M376 188A56 56 0 0 1 320 244" stroke="#ffcc50" stroke-width="4"/>
+        <text x="362" y="259" style="fill:#ffcc50">90°</text>
+      </g>
+    </g>
+    <text x="420" y="481" text-anchor="middle">STATUS / CENTERLINE</text>
+  </g>
+
+  {maps.map(({id,image,width,height,crops,y,w,h,labels,legend,scale}) => (
+    <g data-scene={id} display="none">
+      {crops.map((x,i) => (
+        <g data-sample={i}>
+          <svg x="224" y="19" width="392" height="420" viewBox={[x,y,w,h].join(" ")} overflow="hidden">
+            <image width={width} height={height} href={asset(image)}/>
+          </svg>
+          <text x="28" y="55">{labels[i]}</text>
+          {id === "rf" ? (
+            <g>
+              <path d="M206 380H320L350 395" stroke="currentColor" fill="none"/>
+              <text x="203" y="385" text-anchor="end">CA-L01</text>
+              <g data-probe=""><use href="#target"/></g>
+              <text x="815" y="55" text-anchor="end">|E| +0.4 mm</text>
+            </g>
+          ) : (
+            <g transform={i ? "translate(425 122)" : "translate(480 343)"}>
+              <g data-focus=""><use href="#target" style="color:#ffcc50"/></g>
+              <path d="M24 0H196" stroke="#ffcc50" stroke-width="1.5"/>
+              <text x="205" y="6" style="fill:#ffcc50">{i ? "98.9 °C" : "124.3 °C"}</text>
+            </g>
+          )}
+        </g>
+      ))}
+      <svg x="224" y="466" width="392" height="12" viewBox={legend} preserveAspectRatio="none" overflow="hidden">
+        <image width={width} height={height} href={asset(image)}/>
+      </svg>
+      <text x="210" y="479" text-anchor="end">{scale[0]}</text>
+      <text x="630" y="479">{scale[1]}</text>
+    </g>
+  ))}
+</svg>

@@ -1,0 +1,33 @@
+---
+import { localeRoot } from "../../paths";
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import { chapters } from "./chapters";
+const { zh = false, article = false } = Astro.props;
+const base = localeRoot(zh) + "/examples/a7680c/";
+---
+<div class="scene-notes not-content" data-pagefind-ignore>
+  {chapters.map(({id,cn,en,zh: chinese,text,anchor},i) => (
+    <div data-note={id} hidden={i!==0}>
+      <p>{zh ? chinese : text}</p>
+      <a href={(article ? "" : base)+"#"+anchor}>{zh ? cn+"详解" : en+" details"}<ArrowUpRight size={16}/></a>
+    </div>
+  ))}
+</div>
+<style>
+  .scene-notes {
+    display: grid; margin-top: 1.5rem; padding: 1rem 0;
+    border-block: 1px solid var(--line);
+  }
+  .scene-notes > div { grid-area: 1/1; display: flex; flex-direction:column; align-items:flex-start; gap:.6rem; }
+  .scene-notes > div[hidden] { display:flex; visibility:hidden; }
+  .scene-notes p { color: var(--sub); margin: 0; line-height: 1.55; font-size: .96rem; }
+  .scene-notes a { display: inline-flex; align-items: center; gap: .4rem; color: var(--brand); font-weight: 620; font-size: .9rem; margin-top: auto; text-decoration: none; }
+  .scene-notes a:hover { text-decoration: underline; }
+  :global(.case-preview) .scene-notes { border: none; margin-top: .8rem; padding: 0; }
+  :global(.case-preview) .scene-notes > div { flex-direction: row; align-items: baseline; gap: 1rem; }
+  :global(.case-preview) .scene-notes a { white-space: nowrap; margin:0 0 0 auto; }
+  @media (max-width: 40rem) {
+    :global(.case-preview) .scene-notes > div { flex-direction: column; gap: .3rem; }
+    :global(.case-preview) .scene-notes a { margin-left: 0; }
+  }
+</style>

@@ -1,0 +1,142 @@
+---
+const pads = Array.from({ length: 10 }, (_,i) => i*10-45);
+const vias = [[183,142],[183,155],[183,168],[202,185],[204,115],[253,77],[266,77],
+  [285,77],[323,74],[363,73],[363,86],[376,86],[363,99],[376,99],[409,93],[409,106],
+  [468,115],[481,115],[494,115],[507,115],[507,128],[507,141],[507,154],
+  [525,174],[525,187],[525,200],[525,213],[383,233],[396,233],[409,233],[422,233],
+  [375,298],[388,298],[401,298],[414,298],[427,298],[456,291],[469,291]];
+---
+<svg viewBox="0 0 640 368" aria-hidden="true" stroke="#032636" fill="none" stroke-width="2" stroke-linejoin="round">
+  <defs>
+    <path id="pcb-shape" d="M164 48H527L549 70V307Q549 318 538 318H175L151 294V61Q151 48 164 48Z"/>
+    <path id="pcb-pair-a" d="M346 155H391L444 102V85" pathLength="1"/>
+    <path id="pcb-pair-b" d="M346 167H396L456 107V85" pathLength="1"/>
+    <path id="pcb-power" d="M307 224V246L330 269H420L470 219H515V244H479L431 292H322L285 255V224Z"/>
+    <path id="pcb-signals" d="M237 125H214L204 115M237 135H190L183 142M237 145H193L183 155M237 155H196L183 168M237 165H222L202 185M237 175H228L206 197H179L170 188V129L198 101H217L227 91V70M237 185H232L210 207H175L161 193V122L191 92H210L217 85V69M237 195H232L211 216V272L231 292H259M237 205H233L223 215V262L241 280H269M237 215V252L253 268H271M247 125V83L253 77M257 125V86L266 77M267 125V99L285 81V77M277 125V106L309 74H323M317 125V110L338 89V72M327 125V115L351 91V72M337 125L363 99M345 135H373L391 117V74M345 185H393L432 146H489L507 128M345 195H400L436 159H485L494 168V183M345 205H404L423 186H468L486 204V232M345 215H413L433 195H458L466 203V218M250 225V241L268 259H279M277 225V248L303 274V298H280"/>
+    <g id="pcb-hole">
+      <circle r="14.5" fill="url(#wf-gold)" stroke-width="2.4"/>
+      <circle r="9.6" fill="#d4f1fb"/>
+      <path d="M-9 0Q0 -11 9 0A9 9 0 0 0 -9 0" fill="#123443"/>
+    </g>
+    <g id="pcb-via">
+      <circle r="3.3" fill="#061e30" stroke="#7bc5b3" stroke-width="1.4"/>
+    </g>
+    <g id="pcb-part">
+      <rect x="-13" y="-5.6" width="26" height="11.2" rx="1.6" fill="url(#wf-gold)" stroke-width="1.5"/>
+      <path d="M-10 -5H10V5H-10Z" fill="url(#wf-metal)" stroke-width="1"/>
+      <path d="M-6 -5H6V5H-6Z" fill="#1b3f50" stroke-width=".8"/>
+      <path d="M-5 -3.5H5" stroke="#577587" stroke-width="1.2"/>
+    </g>
+    <g id="pcb-row">
+      {pads.map(x=><rect x={x-3.1} y="-64" width="6.2" height="17" rx="1" fill="url(#wf-gold)" stroke-width="1.3"/>)}
+    </g>
+    <g id="pcb-key">
+      <path d="M0 3L14 -4L28 3L14 10Z" fill="#052f43" stroke-width="1.5"/>
+      <path d="M0 0L14 -7L28 0L14 7Z" stroke-width="1.5" fill="currentColor"/>
+    </g>
+  </defs>
+
+  <!-- A magnified, simplified routing view. The two USB paths are projected through the board. -->
+  <g transform="rotate(-8 350 183)">
+    <use href="#pcb-shape" y="12" fill="url(#wf-shade)" stroke="none" opacity=".48"/>
+    <use href="#pcb-shape" y="7" fill="#032636" stroke-width="2.6"/>
+    <use href="#pcb-shape" y="4" fill="#208894" stroke="#124452" stroke-width="2.2"/>
+    <use href="#pcb-shape" fill="#074558" stroke-width="2.6"/>
+    <use href="#pcb-shape" class="pour" fill="url(#wf-mask)" stroke-width="2.6"/>
+    <path d="M164 55H524L542 73V306Q542 311 537 311H178L158 291V62Q158 55 164 55Z" stroke="#72cabb" stroke-width="1.4"/>
+    <g stroke-linecap="round">
+      <use href="#pcb-signals" stroke="#053448" stroke-width="6.5"/>
+      <use href="#pcb-signals" stroke="#60bea8" stroke-width="2.9"/>
+      <use href="#pcb-power" stroke-width="9"/>
+      <use href="#pcb-power" fill="#ff8663" stroke="#ffbc84" stroke-width="1.4"/>
+      <g stroke="#032636" stroke-width="13">
+        <use href="#pcb-pair-a"/><use href="#pcb-pair-b"/>
+      </g>
+      <g stroke="#316481" stroke-width="6.7">
+        <use href="#pcb-pair-a"/><use href="#pcb-pair-b"/>
+      </g>
+      <g class="pair" stroke="#5eeaff" stroke-width="6.7">
+        <use href="#pcb-pair-a"/><use href="#pcb-pair-b"/>
+      </g>
+    </g>
+    {vias.map(([x,y])=><use href="#pcb-via" x={x} y={y}/>)}
+    <use href="#pcb-hole" x="179" y="76"/><use href="#pcb-hole" x="519" y="81"/>
+    <use href="#pcb-hole" x="187" y="290"/><use href="#pcb-hole" x="519" y="290"/>
+
+    <g transform="translate(292 170)">
+      <rect x="-57" y="-57" width="114" height="114" rx="2" fill="#0b3946"/>
+      {[0,180,270].map(a=><use href="#pcb-row" transform={`rotate(${a})`}/>)}
+      {pads.map(y=><rect x="47" y={y-3.1+(y>=-5 ? 2 : 0)} width="17" height="6.2" rx="1" fill="url(#wf-gold)" stroke-width="1.3"/>)}
+      <rect x="-34" y="-34" width="68" height="68" fill="url(#wf-gold)"/>
+      <path d="M0 -34V34M-34 -11H34M-34 11H34" stroke="#0b3946" stroke-width="5"/>
+      <path d="M-65 -50V-65H-50M50 -65H65V-50M65 50V65H50M-50 65H-65V50" stroke="#c5f1e2"/>
+      <g class="package">
+        <rect x="-53" y="-49" width="108" height="108" rx="3" fill="#032636" opacity=".7"/>
+        <rect x="-53" y="-53" width="106" height="106" rx="3" fill="#124951"/>
+        <rect x="-48" y="-49" width="96" height="98" rx="4" fill="url(#wf-metal)" stroke="#113643" stroke-width="1.6"/>
+        <rect x="-44" y="-45" width="88" height="90" rx="3" stroke="#65858c" stroke-width="1"/>
+        <path d="M-44 -41V41M-40 -45H41" stroke="#fffeef" stroke-width="1.4"/>
+        <g font-family="var(--sl-font)" text-anchor="middle" fill="#123749" stroke="none" font-weight="700">
+          <text y="-11" font-size="17">SIMCom</text>
+          <text y="3" font-size="11" letter-spacing=".8">A7680C</text>
+          <path d="M-29 19V10M-26 19V10M-21 19V10M-19 19V10M-16 19V10M-11 19V10M-8 19V10M-4 19V10M0 19V10M2 19V10M5 19V10M9 19V10M12 19V10M17 19V10M19 19V10M22 19V10M27 19V10" stroke="#092f40" stroke-width="1.7"/>
+          <circle cx="-35" cy="-35" r="3"/>
+          <text y="35" font-size="10" letter-spacing="1.5">U2</text>
+        </g>
+      </g>
+    </g>
+    <path d="M399 50H493V87H399Z" fill="#083246" stroke-width="1.4"/>
+    {pads.slice(0,8).map((_,i)=><rect x={404+i*12} y="67" width="8" height="22" rx="1" fill="url(#wf-gold)" stroke-width="1.4"/>)}
+    <path d="M408 47H492V73L488 77H412L408 73Z" fill="url(#wf-metal)"/>
+    <path d="M411 53H489M416 58V73H484V58" stroke="#678b99" stroke-width="1.5"/>
+    <path d="M426 54V64H431V54M469 54V64H474V54" stroke-width="1" fill="#133d50"/>
+
+    {[[217,73],[219,88],[309,75],[330,253],[361,253],[386,276],[415,276],[449,200],[477,232],[504,232],[469,265],[497,265]].map(([x,y])=><use href="#pcb-part" x={x} y={y}/>)}
+    <g fill="#dcfff6" stroke="none" font-size="11">
+      <text x="211" y="63">C1</text><text x="414" y="104">U8</text>
+      <text x="331" y="285" font-size="13" fill="#472c22" font-weight="bold">VBAT</text>
+      <text x="194" y="273">GND</text>
+    </g>
+    <g stroke="#fffdde" stroke-width="1.5">
+      <path d="M365 263H318V243H370M453 255H514V275H455ZM208 287H219M214 281V293M381 272V280M377 276H385"/>
+    </g>
+    <path d="M222 100L228 94L234 100Z" fill="#e9fff9" stroke="none"/>
+  </g>
+
+  <g transform="translate(36 171)">
+    <rect x="4.5" y="4.5" width="141" height="119" fill="#032636"/>
+    <rect width="141" height="119" fill="white" stroke-width="2.5"/>
+    <path d="M0 40H141M0 79H141" stroke-width="1.3"/>
+    {["USB ±","VBAT","GND"].map((label, i)=>(
+      <g transform={`translate(13 ${20+i*39.5})`}>
+        <use href="#pcb-key" color={["#59dffb","#ff9267","#47d2b4"][i]}/>
+        <text class="legend" x="43" y="6" stroke="none" font-size="18" fill="#032636">{label}</text>
+      </g>
+    ))}
+  </g>
+  <g class="callout" style="--at: 1.65s">
+    <path d="M373 158L428 150L474 181H484" stroke="#03304a" stroke-width="4"/>
+    <path d="M373 158L428 150L474 181H484" stroke="#fff" stroke-width="1.8"/>
+    <g transform="translate(373 158) rotate(-8)" stroke="white" stroke-width="1.7">
+      <path d="M0 -20V20M-5 -11H5M-5 11H5"/>
+      <path d="M-3 -8L0 -3L3 -8ZM-3 8L0 3L3 8Z" fill="white" stroke-width=".8"/>
+    </g>
+    <rect x="479" y="164" width="126" height="42" fill="#032636"/>
+    <rect x="475" y="160" width="126" height="42" fill="#66e3f6" stroke-width="2.5"/>
+    <text x="538" y="188" font-size="20" font-weight="bold" text-anchor="middle" fill="#032636" stroke="none">0.22 mm</text>
+  </g>
+</svg>
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.specimen[data-visible]) .package { animation: place .8s var(--settle) both; }
+    :global(.specimen[data-visible]) .pair use { stroke-dasharray: 1; animation: route .97s .6s ease-in-out both; }
+    :global(.specimen[data-visible]) .pair use + use { animation-delay: .68s; }
+    :global(.specimen[data-visible]) .pour { animation: pour 1.12s 1.32s ease-in-out both; }
+    @keyframes place {
+      from { translate: -29px -28px; opacity: .2; }
+      80% { translate: 0 -3px; opacity: 1; }
+    }
+    @keyframes route { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+    @keyframes pour { from { clip-path: circle(0 at 46% 48%); } to { clip-path: circle(82% at 46% 48%); } }
+  }
+</style>

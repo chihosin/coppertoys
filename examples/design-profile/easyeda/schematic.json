@@ -1,0 +1,26 @@
+{
+  "format": "easyeda.schematic-style.draft-1",
+  "newSheet": {
+    "paper": "A4",
+    "orientation": "landscape",
+    "contentMarginMm": 8,
+    "columnGapMm": 6,
+    "preferredGridMm": 1.27
+  },
+  "sections": {
+    "scope": "document",
+    "start": 1,
+    "minimumDigits": 2,
+    "order": "rows-left-to-right"
+  },
+  "minimumNativeFontSize": 8,
+  "roles": {
+    "product":      { "component": "product",         "nativeFontSize": 22 },
+    "sheetTitle":   { "component": "sheet-title",     "nativeFontSize": 18 },
+    "sectionTitle": { "component": "section-heading", "nativeFontSize": 15 },
+    "reference":    { "component": "designator",      "nativeFontSize": 9 },
+    "value":        { "component": "value",           "nativeFontSize": 9 },
+    "note":         { "component": "annotation",      "nativeFontSize": 10 },
+    "caution":      { "component": "caution",         "nativeFontSize": 10 }
+  }
+}

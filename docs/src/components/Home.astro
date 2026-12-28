@@ -1,0 +1,42 @@
+---
+import AgentPrompts from "./AgentPrompts.astro";
+import Action from "./Action.astro";
+import { localeRoot } from "../paths";
+import Landing from "./Landing.astro";
+import Showcase from "./motion/Showcase.astro";
+import CaseStudies from "./CaseStudies.astro";
+import Install from "./Install.astro";
+import Workflows from "./Workflows.astro";
+import { releaseTag, releaseURL } from "../../scripts/release.mjs";
+
+interface Props { zh?: boolean }
+const { zh = false } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+const title = t("Make EasyEDA Pro programmable", "让嘉立创 EDA 专业版可编程");
+const description = t(
+  "Use Python, the command line or a coding agent to trace signals, plan PCB layouts and check manufacturing files before you order boards.",
+  "用 Python、命令行或 AI 编程助手追踪信号、规划 PCB 布局，投板前再核对铜层连通性、Gerber 和钻孔文件。"
+);
+---
+
+<Landing zh={zh} title={title} description={description}>
+  <section class="hero">
+    <div class="hero-text">
+      <a class="version" href={releaseURL}>
+        <b>CopperToys</b><span>{releaseTag}</span><span><i></i>{t("Stable", "稳定版")}</span>
+      </a>
+      <h1 id="_top" tabindex="-1">{t("Make EasyEDA Pro", "让嘉立创 EDA")}<br/>{t("programmable", "专业版可编程")}</h1>
+      <p>{description}</p>
+      <div class="actions">
+        <Action href={base + "/docs/start/"}>{t("Get started", "快速开始")}</Action>
+        <Action href={base + "/examples/"} icon="external">{t("View examples", "浏览案例")}</Action>
+      </div>
+      <Install zh={zh} />
+    </div>
+    <Showcase zh={zh} sequence />
+  </section>
+  <Workflows zh={zh} />
+  <CaseStudies zh={zh} />
+  <AgentPrompts zh={zh} />
+</Landing>

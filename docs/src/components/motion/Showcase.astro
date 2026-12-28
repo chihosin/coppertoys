@@ -1,0 +1,105 @@
+---
+import { localeRoot } from "../../paths";
+import Cpu from "@lucide/astro/icons/cpu";
+import Play from "@lucide/astro/icons/play";
+import Pause from "@lucide/astro/icons/pause";
+import Expand from "@lucide/astro/icons/expand";
+import Motion from "./Motion.astro";
+import { chapters, sequenceRate } from "./chapters";
+const { zh = false, article = false, sequence = false } = Astro.props;
+const base = localeRoot(zh) + "/examples/a7680c/motion/";
+---
+<div class:list={["showcase", "not-content", { framed: article }]} data-sequence={sequence} data-autoplay={!article} data-pagefind-ignore>
+  <div class="monitor">
+    <span><Cpu size={18}/> A7680C SHIELD{sequence && <small>{sequenceRate}×</small>}</span>
+    <a href={base} data-jump={zh ? "从这里播放" : "Play from here"}>
+      <span>{zh ? "完整回放" : "Full replay"}</span><time>01:12</time><Expand size={16}/>
+    </a>
+  </div>
+  <div class="canvas">
+    <Motion zh={zh} preview />
+  </div>
+  <div class="scene-strip" role="group" aria-label={zh ? "切换演示片段" : "Preview a design stage"}>
+    <button class="run" aria-label={zh ? "播放" : "Play"} data-play={zh ? "播放" : "Play"} data-pause={zh ? "暂停" : "Pause"}>
+      <Play size={16} fill="currentColor"/><Pause size={16} fill="currentColor"/>
+    </button>
+    {chapters.map(({id,en,cn},i) => (
+      <button class="scene" aria-pressed={i===0} data-scene={id}>{zh ? cn : en}</button>
+    ))}
+  </div>
+</div>
+<script>
+  import "./preview";
+</script>
+<style>
+  .showcase {
+    container-type: inline-size;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    min-width: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 550;
+    font-family: var(--sl-font);
+  }
+  .framed { border: var(--rule) solid var(--ink); }
+  .monitor small { color: var(--brand); font: .8rem var(--sl-font-mono); }
+  .monitor, .monitor span, .monitor a, .scene-strip button {
+    display: flex; gap: .65rem; align-items: center;
+  }
+  .monitor {
+    border-bottom: 1px solid var(--ink); padding-left: 1.1rem;
+    justify-content: space-between; letter-spacing: .035em; background: var(--paper);
+  }
+  .monitor > span { font: 1rem/1 var(--display); }
+  .monitor span :global(svg) { color: var(--brand); }
+  .monitor a {
+    color: var(--brand); font-size: .88rem; gap: .6rem; padding: .72rem 1rem;
+    text-decoration: none; letter-spacing: 0;
+  }
+  .monitor a:hover { background: var(--accent); color: var(--ink); }
+  .monitor time { font: .84rem var(--sl-font-mono); }
+  .canvas {
+    min-width: 0; display: grid; place-items: center; grid-template: 1fr auto / 100%;
+    background: var(--plot);
+  }
+  .showcase .canvas :global(.film) { max-height: var(--film-height, none); }
+  .showcase .canvas :global(.readout) { font-size: clamp(.74rem, 2.14cqw, .9rem); }
+  .scene-strip { display: grid; grid-template-columns: 3.25rem repeat(6,1fr); border-top: 1px solid var(--ink); }
+  .scene-strip button {
+    cursor: pointer; border-radius: 0; border: 0; padding: .95rem .15rem; justify-content: center;
+    font: 600 .91rem/1.1 var(--sl-font); color: var(--ink); background: var(--paper);
+    position: relative;
+  }
+  .scene-strip .scene { border-left: 1px solid var(--ink); }
+  .scene-strip .scene[aria-pressed=true] { color: var(--on-accent); background: var(--accent); }
+  .scene-strip .scene[aria-pressed=true]::after {
+    content:""; position: absolute; inset: 0 0 auto; height: 3px;
+    background: var(--brand); transform: scaleX(var(--progress,1)); transform-origin: left;
+  }
+  .scene-strip .run { color: var(--navy); background: var(--amber); }
+  .scene-strip .scene:hover { background: white; }
+  .scene-strip .run:hover { background: #ffdc83; }
+  .scene-strip button:focus-visible, .monitor a:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+  .run:not(.running) :global(svg:last-child), .run.running :global(svg:first-child) { display:none; }
+  @container (max-width: 35rem) {
+    .scene-strip { grid-template-columns: 2.7rem repeat(6,1fr); }
+    .scene-strip button { font-size: .78rem; }
+    .monitor > span { font-size: .86rem; gap: .35rem; }
+    .monitor { padding-left: .68rem; }
+    .monitor a { font-size: .78rem; padding-inline: .7rem; gap: .35rem; }
+    .monitor time { font-size: .73rem; }
+  }
+  @container (max-width: 29rem) {
+    .scene-strip:lang(en) { grid-template-columns: 2.7rem repeat(3,1fr); }
+    .scene-strip:lang(en) .run { grid-row: span 2; }
+    .scene-strip:lang(en) button { padding: .65rem 0; }
+    .scene-strip:lang(en) button:nth-child(n+5) { border-top: 1px solid var(--ink); }
+    .showcase .canvas :global(.readout) { font-size: .69rem; flex-wrap: wrap; }
+    .showcase .canvas :global(.readout b) { width:100%; padding-left:3.3em; }
+  }
+  @container (max-width: 21rem) {
+    .monitor time, .monitor small { display: none; }
+    .monitor a { font-size: .73rem; }
+  }
+</style>

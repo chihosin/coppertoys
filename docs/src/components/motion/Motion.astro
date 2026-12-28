@@ -1,0 +1,179 @@
+---
+import { root } from "../../paths";
+import Parts from "./Parts.astro";
+import { contextTraces, holes, island, pads, viaMarks } from "./plot";
+const { zh, preview = false } = Astro.props;
+const outline = "M0 536V10Q0 0 10 0H66.7Q76.7 0 76.7 10V48.42Q76.7 58.42 86.7 58.42H446.7Q456.7 58.42 456.7 48.42V10Q456.7 0 466.7 0H523.4Q533.4 0 533.4 10V531L518 546H404L378.5 571.5H51L25.4 546H10Q0 546 0 536Z";
+const rf = "M236.5 359H218.5L189.8 387.7V438M189.8 448V491.5H171.8M189.8 491.5H207.8M161.8 491.5V546M217.8 491.5V546M189.8 501.5V546";
+const usb = ["M369.9 118.6V132.8L371 134V155.8L374.9 159.7V230.3L320.2 285H258L255 282H236.5","M384.9 118.6V132.8L383.7 134V155.8L379.9 159.7V232.3L322.2 290H258L255 293H236.5"];
+const imageURL = (type: string) => root + "/generated/a7680c-shield-" + type + ".png";
+const maps = [
+  { type: "field", w: 1600, h: 799, y: 109, width: 484, height: 518, offsets: [44,558,1072], scale: "262 741 384 14", low: "−60 dB", high: "0 dB" },
+  { type: "thermal", w: 2048, h: 1372, y: 138, width: 896, height: 960, offsets: [86,1066], scale: "342 1305 1348 20", low: "25 °C", high: "125 °C" },
+];
+---
+<svg class="film" viewBox="0 0 900 550" aria-hidden="true" data-zh={zh ? "1" : "0"} data-preview={preview}>
+  <defs>
+    <path id="edge" d={outline}/>
+    <clipPath id="mask-board"><use href="#edge"/></clipPath>
+    <linearGradient id="fr4" x2="1" y2="1">
+      <stop stop-color="#0d635e"/><stop offset=".58" stop-color="#09414b"/><stop offset="1" stop-color="#073340"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".3" y2="1">
+      <stop stop-color="#fff1a7"/><stop offset="1" stop-color="#ffbf56"/>
+    </linearGradient>
+    <pattern id="stripes" width="13" height="13" patternUnits="userSpaceOnUse">
+      <path d="M-1 1L1-1M0 13L13 0M12 14L14 12" stroke="#ffd161" stroke-width="2"/>
+    </pattern>
+    <path id="land" d={pads}/>
+    <path id="signals" d={contextTraces}/>
+    <path id="drill" d={viaMarks}/>
+    <clipPath id="pour-front"><circle id="radius" cx="280" cy="285" r="0"/></clipPath>
+    <clipPath id="island-front"><rect id="island-width" x="238" y="400" height="60" width="0"/></clipPath>
+    <clipPath id="antenna-area"><path d="M0 466H381V497H433V572H0Z"/></clipPath>
+  </defs>
+  <g id="camera" transform="translate(450 271) scale(.79 .6636) rotate(-12) translate(-270 -295)">
+    <g id="laminate">
+      <use href="#edge" y="10" fill="#08222e" stroke="#0a3546" stroke-width="2"/>
+      <use href="#edge" y="7" fill="#254e57" stroke="#65b8bf"/>
+      <use href="#edge" y="4" fill="#184252" stroke="#d09748"/>
+    </g>
+    <use href="#edge" fill="url(#fr4)" stroke="#6ac8bb" stroke-width="1.6" id="face"/>
+    <g clip-path="url(#mask-board)">
+      <g id="ground" clip-path="url(#pour-front)">
+        <path d="M0 0H534V546H433V497H381V466H0Z" fill="#2c8c79"/>
+        <use href="#land" stroke="#0b3440" stroke-width="4"/>
+      </g>
+      <g id="support" stroke-linejoin="round" stroke-linecap="round" fill="none">
+        <use href="#signals" stroke="#082f3d" stroke-width="7"/>
+        <use href="#signals" stroke="#93e0bf" stroke-width="2"/>
+      </g>
+      <path id="vbat" d={island} clip-path="url(#island-front)" fill="#ff825d" stroke="#ffbb7b" stroke-width=".8"/>
+      <g id="clear" clip-path="url(#antenna-area)" opacity="0">
+        <rect width="534" height="572" fill="#091b2c" opacity=".82"/>
+        <rect width="534" height="572" fill="url(#stripes)" opacity=".67"/>
+        <path d="M0 466H381V497H433V572" stroke="#ffcd51" stroke-width="3" fill="none"/>
+      </g>
+      <use href="#land" fill="url(#gold)" id="lands"/>
+      <use href="#drill" fill="#091825" stroke="#9ebfb5" stroke-width="1"/>
+      <use href="#edge" id="dim-board" opacity="0" fill="#061725"/>
+      <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <g id="feed" opacity="0" stroke="#ffcc50">
+          <path d={rf} pathLength="1" stroke-dasharray="1" stroke-width="11" opacity=".16"/>
+          <path d={rf} pathLength="1" stroke-dasharray="1" stroke-width="3.1"/>
+        </g>
+        <g id="pair" opacity="0" stroke="#4bdeff" stroke-width="2.8">
+          {usb.map(d => <path d={d} pathLength="1" stroke-dasharray="1"/>)}
+        </g>
+        <g id="status" opacity="0" stroke-width="2" stroke="#9af7ce">
+          <path d="M369 397.5H403L440 360.5V343.7"/>
+          <path id="branch"/>
+          <circle cx="369" cy="397.5" r="2" fill="#062134"/>
+          <path id="angle" stroke-width=".5"/>
+        </g>
+      </g>
+      <g id="usb-vias" stroke="#62dff7" stroke-width="1.3" fill="#0b283c" opacity="0">
+        {[[371,155.8],[383.7,155.8],[251.25,282],[251.25,293]].map(([x,y]) => <circle cx={x} cy={y} r="2.4"/>)}
+      </g>
+      <use href="#land" stroke="#ffce67" stroke-width="1" fill="none" id="rims"/>
+      <path d={holes} fill="#06151f"/>
+      {[[25.4,25.4],[508,38.1],[76.2,546.1],[355.6,546.1]].map(([cx,cy]) => (
+        <circle cx={cx} cy={cy} r="16" fill="#06131b" stroke="#85ad9e" stroke-width="1.75"/>
+      ))}
+      <g font-size="9" fill="#d5fdec" id="silk">
+        {[[65,157,"J1"],[235,95,"J2"],[432,95,"U8"],[269,159,"D10"],[305,159,"F1"],[218,306,"U2"],[340,464,"U1"],[433,388,"U3"],[122,426,"J3"],[245,519,"ANT1"],[324,465,"C4"]].map(([x,y,label])=><text x={x} y={y}>{label}</text>)}
+        <text x="62" y="305" font-size="16" font-weight="bold">A7680C</text>
+        <text x="62" y="322" letter-spacing="3">SHIELD</text>
+      </g>
+      <g id="sim-edge" opacity="0">
+        <rect id="sim-land" x="206.7" width="10" height="19.6" fill="#ffcf6a"/>
+        <path d="M165 58.42H250" stroke="#71f4de" stroke-width=".32"/>
+      </g>
+      {maps.map(({type,w,h,y,width,height,offsets}) => offsets.map((x,i) => (
+        <svg id={type+i} width="533.4" height="571.5" viewBox={[x,y,width,height].join(" ")} preserveAspectRatio="none" overflow="hidden" opacity="0">
+          <image data-map={preview ? type : undefined} data-src={preview ? imageURL(type) : undefined} href={preview ? undefined : imageURL(type)} width={w} height={h}/>
+        </svg>
+      )))}
+    </g>
+    <g id="components"><Parts /></g>
+    <path id="air" fill="none" stroke="#ffc363" stroke-width="1.5" stroke-linecap="round"/>
+    <rect id="test-area" x="265" y="415.5" width="52" height="22.3" stroke="#fff1be" stroke-width=".55" stroke-dasharray="2 1" fill="#ffbc411f" opacity="0"/>
+  </g>
+
+  <g id="guides" stroke="var(--brand)" fill="none">
+    <path d="M21 53V18H54M846 18H879V53M879 497V532H846M54 532H21V497" opacity=".55"/>
+    <path d="M13 275H28M872 275H887M450 12V26M450 524V538" opacity=".6"/>
+  </g>
+  <g id="tags">
+    {[0,1,2,3].map(i => (
+      <g data-tag={i} opacity="0">
+        <path stroke="var(--ink)" stroke-width="1.8" fill="none"/>
+        <circle r="5" fill="currentColor" stroke="#092133" stroke-width="2"/>
+        <rect y="-17" height="34" rx="2" fill="currentColor" stroke="var(--ink)" stroke-width="2"/>
+        <text y="6" fill="var(--ink)" text-anchor="middle" font-size="18"/>
+      </g>
+    ))}
+  </g>
+  <g id="measure" fill="none" stroke="#ffda71" stroke-width="2">
+    <path/><text text-anchor="middle" stroke="#081b28" stroke-width="7" paint-order="stroke" fill="#ffda71" font-size="22"/>
+  </g>
+  <g id="cursor" opacity="0" stroke="#fff6d3" fill="none">
+    <circle r="22" stroke-width="1.5"/><path d="M-30 0H-13M13 0H30M0-30V-13M0 13V30" stroke-width="2"/>
+  </g>
+  <g id="scale-strip" opacity="0">
+    {maps.map(({type,w,h,scale,low,high})=>(
+      <g id={type+"-scale"}>
+        <rect x="213" y="494" width="474" height="38" rx="3" fill="#071a27"/>
+        <svg x="325" y="508" width="250" height="10" viewBox={scale} preserveAspectRatio="none" overflow="hidden">
+          <image data-map={preview ? type : undefined} data-src={preview ? imageURL(type) : undefined} href={preview ? undefined : imageURL(type)} width={w} height={h}/>
+        </svg>
+        <text x="308" y="519" text-anchor="end">{low}</text><text x="591" y="519">{high}</text>
+      </g>
+    ))}
+  </g>
+  <text id="layer-name" x="41" y="47"/>
+  <text id="zoom" x="859" y="47" text-anchor="end"/>
+  <g id="wire-length" opacity="0">
+    <rect x="316" y="15" width="268" height="40" rx="3" fill="#061625" stroke="#477781"/>
+    <text x="333" y="41" font-size="17" fill="#dcfaff">{zh ? "示意飞线总长" : "Airwires · demo"}</text>
+    <text id="ratio" font-size="22" x="569" y="42" text-anchor="end" fill="#ffce59"/>
+  </g>
+</svg>
+<div class="readout">
+  <span>PY</span><code>pcb.footprints</code><b>54 FITTED</b>
+</div>
+
+<style>
+  :global(.motion .canvas) {
+    grid-template-rows: 1fr auto;
+    grid-template-columns: 100%;
+    overflow: hidden;
+    background: var(--plot);
+  }
+  .film { width: 100%; display: block; overflow: hidden; font-family: var(--sl-font-mono); }
+  #components { filter: drop-shadow(2px 4px 3px #03111bc9); }
+  #tags path { filter: drop-shadow(0 1px 0 white); }
+  #layer-name, #zoom { fill: var(--ink); font-size: 17px; stroke: var(--soft); stroke-width: 6; paint-order: stroke; }
+  #scale-strip { fill: var(--ice); font-size: 17px; }
+  .readout {
+    width: 100%; background: white; color: var(--ink); display:flex; gap: .9em; align-items:center;
+    font: clamp(.7rem, 1.05cqw, .9rem) var(--sl-font-mono); padding: .9em 1.1em; border-top:1px solid var(--ink);
+  }
+  .readout span { background: var(--amber); border: 1px solid; padding: 0 .38em; }
+  .readout code { font: inherit; white-space: pre; }
+  .readout b { margin-left:auto; color: var(--brand); font-weight: 600; }
+  :global(.motion .replay-title) { padding-block: 1rem; }
+  :global(.motion .notes div) { margin-block: 1rem; }
+  :global(.motion .notes button) { padding-block: .68rem; }
+  @media (min-width: 57.01rem) and (max-height: 52rem) {
+    .film { max-height: max(24rem, calc(100svh - 17.5rem)); }
+    :global(.motion .notes) { padding-block: 1rem; }
+    :global(.motion .notes h2) { margin-top: .7rem; }
+    :global(.motion .notes button) { padding-block: .5rem; }
+  }
+  @media (max-width: 43rem) {
+    #tags text, #layer-name, #zoom { font-size: 20px; }
+    .readout { gap:.5em; padding-inline:.7em; flex-wrap:wrap; }
+    .readout b { width:100%; padding-left:3.1em; }
+  }
+</style>

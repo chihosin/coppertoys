@@ -1,0 +1,28 @@
+name: Main builds
+on:
+  workflow_run:
+    workflows: [CopperToys]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'chihosin/coppertoys' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/coppertoys.yml' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/rolling-build.yml
+    with:
+      channel: main
+      source_sha: ${{ github.event.workflow_run.head_sha }}
+      ci_run: ${{ format('{0}', github.event.workflow_run.id) }}

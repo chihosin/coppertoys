@@ -1,0 +1,27 @@
+---
+import { localeRoot, root } from "../paths";
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href={root + "/generated/logo.svg"} type="image/svg+xml" />
+    <title>Page not found | CopperToys</title>
+  </head>
+  <body>
+    <main>
+      <strong>CopperToys</strong>
+      <h1>404</h1>
+      <p>Page not found <span lang="zh-CN">/ 未找到页面</span></p>
+      <nav><a href={localeRoot(false) + "/"}>Home</a><a href={localeRoot(true) + "/"} lang="zh-CN">中文首页</a></nav>
+    </main>
+  </body>
+</html>
+<style>
+  body { margin: 0; font: 1.1rem system-ui; color: #032636; background: #e8f9ff; }
+  main { margin: 18vh auto; max-width: 45rem; padding: 2rem; border-block: 2px solid currentColor; }
+  h1 { font: bold 6rem monospace; margin-block: 1.5rem; color: #032636; }
+  a { color: #00617b; margin-right: 2rem; }
+</style>

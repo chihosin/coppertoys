@@ -1,0 +1,101 @@
+---
+import Roll from "./Roll.astro";
+import Action from "./Action.astro";
+import { localeRoot, root } from "../paths";
+import DraftingCompass from "@lucide/astro/icons/drafting-compass";
+import Box from "@lucide/astro/icons/box";
+import Layers from "@lucide/astro/icons/layers";
+import Activity from "@lucide/astro/icons/activity";
+import Thermometer from "@lucide/astro/icons/thermometer";
+import { chapters } from "./motion/chapters";
+
+const { zh = false } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const url = localeRoot(zh) + "/examples/a7680c/";
+const views = [
+  {
+    id: "drawing", label: t("Sketch","图解"), Icon: DraftingCompass, chapter: "placement",
+    alt: t("Axonometric illustration of the A7680C Shield","A7680C 四层扩展板轴测示意图"),
+    detail: t("With the headers and antenna fixed, fit the SIM socket and USB-C along the top edge. The LTE modem sits between the headers.",
+      "先固定两侧排针和底部天线，再把 SIM 卡座和 USB-C 接口放在上边缘。中间的空间留给 LTE 模组。"),
+    action: t("Explode view","拆解整板"),
+  },
+  {
+    id: "hero", label: "3D", Icon: Box, chapter: "placement",
+    alt: t("Four-layer LTE shield assembly","四层 LTE 扩展板装配效果"),
+    detail: t("Moving the SIM socket inward by 0.10 mm left a 0.322 mm gap between its pad and the board edge. See how the 54 fitted parts sit together.",
+      "将 SIM 卡座向内移动 0.10 mm，焊盘到板边的间距就增至 0.322 mm。拆开整板，看看 54 个器件如何配合。"),
+    action: t("Placement","查看布局"),
+  },
+  {
+    id: "routing", label: t("Copper","铜层"), Icon: Layers, chapter: "routing",
+    alt: t("Top and mirrored bottom copper","顶层与底层铜箔走线"),
+    detail: t("Follow the yellow RF feed on the top layer. In the mirrored bottom view, the blue USB pair turns together with a 0.22 mm edge gap.",
+      "沿顶层黄色馈线追到天线。在右侧镜像底层上，两条蓝色 USB 走线一起转弯，耦合段的边缘间距保持在 0.22 mm。"),
+    action: t("Routing","追踪走线"),
+  },
+  {
+    id: "field", label: t("RF","射频"), Icon: Activity, chapter: "rf",
+    alt: t("RF electric field at three frequencies","三个频点下的馈线电场"),
+    detail: t("Compare the three frequencies on one scale, 0.4 mm above the top copper. At 1.8 GHz the strongest field sits near the open antenna pads.",
+      "在顶层铜箔上方 0.4 mm 处，用同一色标对比三个频点。1.8 GHz 时，仿真中最强的电场集中在开路的天线焊盘附近。"),
+    action: t("RF field","对比电场"),
+  },
+  {
+    id: "thermal", label: t("Thermal","温度"), Icon: Thermometer, chapter: "thermal",
+    alt: t("Temperatures for two supply paths","两种供电路径下的温度分布"),
+    detail: t("At 3 W and 25 °C ambient, the model predicts a peak of 124.3 °C on U1 with header power. With USB-C, D10 becomes the hottest part at 98.9 °C.",
+      "环境温度 25 °C、总耗散功率 3 W 时，排针供电的仿真热点在 U1，峰值为 124.3 °C。改用 USB-C 后，热点移到 D10，峰值为 98.9 °C。"),
+    action: t("Hotspots","对比热点"),
+  },
+];
+---
+<div class="board-views">
+  <figure class="board">
+    <div class="stage">
+      {views.map(({ id, chapter, alt }) => {
+        const src = root + "/generated/a7680c-shield-" + id + (id === "drawing" ? ".svg" : ".png");
+        return (
+          <a id={id} href={url + "#" + chapters.find(c => c.id === chapter)!.anchor} hidden={id !== "drawing"}>
+            <img data-src={src} alt={alt} decoding="async" hidden />
+          </a>
+        );
+      })}
+    </div>
+    <figcaption>
+      <div class="switches" role="group" aria-label={t("Board views","视图")}>
+        {views.map(({ id, label, Icon }) => (
+          <button aria-pressed={id === "drawing"} aria-controls={id}><Icon size={16} /><Roll>{label}</Roll></button>
+        ))}
+      </div>
+    </figcaption>
+  </figure>
+  <div class="view-notes">
+    {views.map(({id,detail,action,chapter}) => (
+      <div data-view={id} hidden={id !== "drawing"}>
+        <p>{detail}</p>
+        <div class="actions">
+          <Action href={url}>{t("Case study", "完整案例")}</Action>
+          <Action href={url+"motion/#"+chapter} icon="play">{action}</Action>
+        </div>
+      </div>
+    ))}
+  </div>
+</div>
+
+<script>
+  for (const board of document.querySelectorAll(".board-views")) {
+    const buttons = board.querySelectorAll<HTMLButtonElement>(".switches button");
+    const notes = board.querySelectorAll<HTMLElement>("[data-view]");
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        for (const item of buttons) {
+          const active = item === button;
+          item.setAttribute("aria-pressed", String(active));
+          document.getElementById(item.getAttribute("aria-controls")!)!.hidden = !active;
+        }
+        for (const note of notes) note.hidden = note.dataset.view !== button.getAttribute("aria-controls");
+      });
+    }
+  }
+</script>

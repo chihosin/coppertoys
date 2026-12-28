@@ -1,0 +1,122 @@
+---
+import { localeRoot } from "../../paths";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Play from "@lucide/astro/icons/play";
+import Pause from "@lucide/astro/icons/pause";
+import RotateCcw from "@lucide/astro/icons/rotate-ccw";
+import BoardScenes from "./BoardScenes.astro";
+import Motion from "../motion/Motion.astro";
+import { chapters, chapterSeconds } from "../motion/chapters";
+import "../../styles/landing.css";
+import "./replay.css";
+
+interface Props { zh?: boolean; motion?: boolean }
+const { zh = false, motion = false } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const study = localeRoot(zh) + "/examples/a7680c/";
+const title = motion ? t("Inside the A7680C Shield", "拆解 A7680C Shield") : t("A7680C Shield • PCB design replay", "A7680C Shield • PCB 设计回放");
+const description = t(
+  "Watch placement, routing, copper fill and design checks on the LTE shield. Compare saved openEMS fields and KiTherm temperature maps.",
+  "回放 LTE 扩展板的摆放、布线、铺铜和设计检查过程，对比已保存的 openEMS 电场和 KiTherm 温度分布。"
+);
+const stages = {
+  placement: {
+    label: t("Placement", "摆放"), kind: t("Assembly illustration", "装配示意"),
+    heading: t("Start at the edges", "先定接口，再放模组"),
+    detail: t("Keep the headers and antenna fixed. Fit the SIM socket and USB-C along the top edge, then place the modem between the headers.", "固定排针和天线，沿上边缘放置 SIM 卡座和 USB-C，给插拔留出空间。两排排针之间是 A7680C 模组的位置。"),
+    frames: [[t("SIM socket", "SIM 卡座"), "L1"], [t("USB connector", "USB 接口"), "USB-C"], [t("LTE modem", "蜂窝模组"), "U2"]],
+  },
+  routing: {
+    label: t("Routing", "布线"), kind: t("Trace illustration", "走线示意"),
+    heading: t("Trace the signals", "追踪三组走线"),
+    detail: t("Follow the RF feed to the antenna pads on L1. On the mirrored bottom layer, look for the coupled USB traces and the wide power trunk.", "沿顶层射频馈线找到天线焊盘。右侧是镜像的底层，蓝色 USB 差分对并行转弯，橙色宽铜带连接 5 V 电源。"),
+    frames: [["RF_MAIN", "L1 · 0.31 mm"], ["USB D±", "L4 · 0.28 mm"], [t("Power", "电源干线"), "L4 · 5 V"]],
+  },
+  pours: {
+    label: t("Copper fill", "铺铜"), kind: t("Copper illustration", "铺铜示意"),
+    heading: t("Keep the antenna clear", "给天线留出净空"),
+    detail: t("Ground copper stops short of the antenna on all four layers. On L1, a solid VBAT island connects the regulator and C4 to the modem.", "地铜在天线前止步，四层都保留净空。顶层的 VBAT 铜岛把稳压器和 C4 接到模组，重点检查中间的宽铜段。"),
+    frames: [[t("Ground", "地铜"), "L1 + L4"], ["VBAT", "5.20 × 2.23 mm"], [t("Antenna clearance", "天线净空"), "L1 – L4"]],
+  },
+  checks: {
+    label: t("Checks", "检查"), kind: t("Junction detail", "局部改线示意"),
+    heading: t("Open up the angle", "消除锐角分支"),
+    detail: t("Both versions passed DRC. A centerline check found a 45° junction on STATUS. Start the branch with a short vertical segment before turning.", "两版都通过了编辑器的 DRC，中心线检查却发现 STATUS 分支有一处锐角。先垂直引出一小段再转弯，最小夹角变成 90°。"),
+    frames: [[t("Original angle", "原始夹角"), "45°"], [t("Vertical exit", "垂直引出"), "0.88 mm"], [t("Recheck", "复查夹角"), "90° / 135° / 135°"]],
+  },
+  rf: {
+    label: t("RF field", "射频仿真"), kind: t("openEMS · Saved fields", "openEMS · 仿真结果"),
+    heading: t("Compare three frequencies", "对比三个频点"),
+    detail: t("The maps use one scale, 0.4 mm above L1. At 1.8 GHz the field concentrates near the open pads. This model cannot predict antenna efficiency.", "在顶层铜箔上方 0.4 mm 观察电场，三张图共用同一色标。1.8 GHz 时，强电场集中在开路焊盘附近。这个模型不能预测天线效率。"),
+    frames: [["01", "900 MHz"], ["02", "1.8 GHz"], ["03", "2.6 GHz"]],
+  },
+  thermal: {
+    label: t("Thermal", "热仿真"), kind: t("KiTherm · Steady state", "KiTherm · 稳态仿真结果"),
+    heading: t("Find the hotspot", "热点随供电路径改变"),
+    detail: t("Compare two steady states at 25 °C ambient and 3 W dissipation. The hottest package shifts from regulator U1 to diode D10. These are model predictions.", "环境温度 25 °C，板上总耗散功率 3 W。对比两种供电的稳态预测，最高封装温度从稳压器 U1 转到二极管 D10。"),
+    frames: [[t("5 V header", "排针供电"), "U1 · 124.3 °C"], ["USB-C", "D10 · 98.9 °C"]],
+  },
+};
+if (motion) {
+  Object.assign(stages.placement, {
+    kind: t("Placement · Exploded view", "布局 · 分组拆解"),
+    heading: t("What can move?", "哪些器件可以动？"),
+    detail: t("The headers and antenna stay fixed. The airwire lengths use the fitted positions as 1×. Moving SIM socket J1 inward by 0.10 mm leaves a 0.322 mm gap at the board edge.", "排针和天线固定。各组器件回位时，示意飞线缩短，倍率以回位后的总长为基准。SIM 卡座 J1 再向内移 0.10 mm，焊盘到板边的间距增至 0.322 mm。"),
+    frames: [[t("Assembly", "整板装配"), t("54 parts", "54 个器件")], [t("Explode", "功能分组"), "SIM / USB / LTE"], [t("Fit parts", "器件回位"), "U2 + U1"], [t("Edge gap", "板边间距"), "0.322 mm"]],
+  });
+  Object.assign(stages.routing, {
+    heading: t("From pin to antenna", "从引脚走到天线"),
+    detail: t("Trace the feed from pin 32 of U2. Then look through the board to L4. Both USB tracks turn together, holding a gap of 0.22 mm along the coupled section.", "从 U2 第 32 脚沿射频馈线走到天线。再从正面透视底层，两条 USB 走线一起转弯，在耦合段保持 0.22 mm 的边缘间距。"),
+    frames: [["RF_MAIN", "L1 · 0.31 mm"], ["USB D±", "L4 · 0.28 mm"], [t("Edge gap", "线间距"), "0.22 mm"]],
+  });
+}
+---
+<StarlightPage frontmatter={{ title, description, template: "splash", pagefind: false }}>
+  <div class:list={["landing not-content replay", { motion }]}>
+    <div class="replay-title">
+      <h1 id="_top" tabindex="-1">A7680C Shield</h1>
+      <span class="eyebrow">{motion ? t("PCB in motion", "动态设计图解") : t("PCB replay", "PCB 设计回放")}</span>
+      <a href={study}>{t("Full case study", "完整案例")} <ArrowUpRight size={19}/></a>
+    </div>
+    <div class="chapters" role="group" aria-label={t("Design stages", "设计阶段")}>
+      {chapters.map(({id},i) => (
+        <button data-chapter={id} aria-pressed={i === 0}><i hidden id={id}></i><span>0{i+1}</span>{stages[id].label}</button>
+      ))}
+    </div>
+    <div class="viewer">
+      <div class="canvas">
+        {motion ? <Motion zh={zh}/> : <BoardScenes zh={zh}/>}
+      </div>
+      <div class="transport">
+        <button class="toggle" aria-label={t("Play", "播放")} data-play={t("Play", "播放")} data-pause={t("Pause", "暂停")}>
+          <Play size={18} fill="currentColor"/><Pause size={18} fill="currentColor"/>
+        </button>
+        <button class="restart" aria-label={t("Replay from start", "从头回放")}><RotateCcw size={18}/></button>
+        <input aria-label={t("Playback position", "播放进度")} type="range" min="0" step="0.05" value="0" max={motion ? chapterSeconds * chapters.length : 48}/>
+        <time>00:00 / {motion ? "01:12" : "00:48"}</time>
+        {motion && <select aria-label={t("Playback speed", "播放速度")}>
+          {[0.5, 1, 1.5, 2].map(rate => <option value={rate} selected={rate === 1}>{rate}×</option>)}
+        </select>}
+      </div>
+      {chapters.map(({id,anchor},i) => {
+        const { kind, heading, detail, frames } = stages[id];
+        return (
+          <section class="notes" hidden={i !== 0}>
+            <span class="kind">{kind}</span>
+            <h2>{heading}</h2>
+            <p>{detail}</p>
+            <div role="group" aria-label={t("Jump to frame", "跳至关键帧")}>
+              {frames.map(([key,value]) => (
+                <button aria-pressed="false"><span>{key}</span><code>{value}</code></button>
+              ))}
+            </div>
+            <a href={study + "#" + anchor}>{t("View case details", "查看案例细节")} <ArrowUpRight size={17}/></a>
+          </section>
+        );
+      })}
+    </div>
+  </div>
+</StarlightPage>
+
+<script src="./player.ts"></script>

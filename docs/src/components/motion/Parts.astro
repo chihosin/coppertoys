@@ -1,0 +1,75 @@
+---
+import { blocks } from "./plot";
+const pins = (n: number) => Array.from({ length: n }, (_,i) => i);
+---
+<defs>
+  <linearGradient id="metal" x2=".84" y2="1">
+    <stop stop-color="#f7fbef"/><stop offset=".28" stop-color="#b1c6c9"/>
+    <stop offset=".6" stop-color="#dce5df"/><stop offset="1" stop-color="#819398"/>
+  </linearGradient>
+  <linearGradient id="graphite" x2=".36" y2="1">
+    <stop stop-color="#3c4c53"/><stop offset="1" stop-color="#0b1820"/>
+  </linearGradient>
+  <g id="socket">
+    <rect x="-12" y="-12" width="24" height="25.6" fill="#10232d"/>
+    <path d="M-11-11H11L7-7H-7V7L-11 11Z" fill="#566068"/>
+    <rect x="-6" y="-6" width="12" height="12" fill="#020b12" stroke="#384142"/>
+    <path d="M-4 4H4" stroke="#d7a950" stroke-width="1.3"/>
+  </g>
+  <g id="sim">
+    <path d="M-61-59H61V52H-61Z" fill="#253842" transform="translate(1 5)"/>
+    <path d="M-61-59H61V52H-61Z" fill="url(#metal)" stroke="#eaf5eb"/>
+    <path d="M-49-56V45H42V-56M-46 36H39M45-56V45M-36-59V-25H-18V-59M20-59V-25H38V-59" stroke="#63777a" fill="none" stroke-width="2"/>
+    <path d="M-59-42h5v16h-5m0 41h5v16h-5M-28-8h9v18h-9M20-8h9v18h-9" fill="#233036"/>
+    <text y="26" text-anchor="middle" font-size="12" fill="#40575f">SIM</text>
+  </g>
+  <g id="usb">
+    <rect x="-44" y="-47" width="88" height="76" rx="3" fill="#172a34"/>
+    <rect x="-44" y="-48" width="88" height="70" rx="3" fill="url(#metal)" stroke="#effffa"/>
+    <path d="M-32-44V16H32V-44M-44-44H44M-5-44V17H5V-44" fill="none" stroke="#6d7e83"/>
+    <path d="M-24-45h10v26h-10M14-45h10v26H14M-31 4h18v5h-18M13 4h18v5H13" fill="#334047"/>
+    <path d="M-17-44v19M17-44v19" stroke="#f4d079" stroke-width="3"/>
+  </g>
+  <g id="modem">
+    <rect x="-76" y="-83" width="154" height="172" rx="3" fill="#073234"/>
+    <rect x="-78" y="-86" width="156" height="172" rx="3" fill="#12664a" stroke="#7ab881" stroke-width="1.5"/>
+    <rect x="-70" y="-77" width="140" height="155" rx="4" fill="url(#metal)" stroke="#f4fff4" stroke-width="2"/>
+    <rect x="-66" y="-73" width="132" height="147" rx="3" fill="none" stroke="#84949a"/>
+    <g fill="#1a323c" text-anchor="middle">
+      <text y="-28" font-family="var(--sl-font)" font-weight="750" font-size="22">SIMCom</text>
+      <text y="-9" font-size="14">A7680C</text>
+      {pins(19).map(i => <rect x={-42+i*4.5} y="6" width={1+(i*7%3)} height="15"/>)}
+      <text y="42" font-size="10">LTE CAT 1</text>
+      <circle cx="55" cy="63" r="4"/>
+    </g>
+  </g>
+  <g id="antenna">
+    <rect x="-102" y="-17" width="226" height="35" rx="3" fill="#8e372f"/>
+    <rect x="-102" y="-20" width="226" height="35" rx="3" fill="#ff7652"/>
+    <path d="M-101-18H123" stroke="#ffc180" stroke-width="2"/>
+    {[-56,-28,0].map(x => <rect x={x-5} y="-20" width="10" height="35" fill="url(#metal)"/>)}
+    <text x="28" y="2" font-size="13" fill="#4a2820">CA-L01</text>
+  </g>
+</defs>
+{Object.entries(blocks).map(([name,parts]) => (
+  <g data-block={name} fill="url(#graphite)">
+    {parts.map(([ref,x,y,w,h,angle]) => (
+      <g transform={`translate(${x} ${y}) rotate(${angle})`} data-ref={ref}>
+        {ref === "U4" || ref === "U5" ?
+          pins(ref === "U4" ? 14 : 18).map(i => <use href="#socket" y={25.4*i+(ref==="U4" ? (i>=8 ? 25.4 : 0) : (i>=10 ? 15.2 : 0))}/>) :
+          ref === "U2" ? <use href="#modem"/> :
+          ref === "U8" ? <use href="#usb"/> :
+          ref === "J1" ? <use href="#sim"/> :
+          ref === "ANT1" ? <use href="#antenna"/> :
+          ref === "J3" ? <><rect x="-12" y="-12" width="24" height="24"/><circle r="9" stroke="#ffc44f" stroke-width="4"/><circle r="3" fill="#ffdc9b"/></> :
+          ref === "SW1" ? <><rect x="-20" y="-13" width="40" height="26" fill="url(#metal)"/><circle r="10"/></> :
+          ref === "U1" || ref === "U3" ? <><rect x="-10" y="-10" width="20" height="20" rx="1"/><circle cx="-6" cy="-6" r="1.5" fill="#aac1cc"/></> :
+          <>
+            <rect x={-w/2} y={-h/2} width={w} height={h} fill="url(#metal)" rx=".7"/>
+            <rect x={-w*.29} y={-h/2} width={w*.58} height={h} fill={ref.startsWith("C") ? "#c89359" : "url(#graphite)"}/>
+          </>
+        }
+      </g>
+    ))}
+  </g>
+))}

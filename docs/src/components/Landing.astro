@@ -1,0 +1,28 @@
+---
+import Roll from "./Roll.astro";
+import { localeRoot, root } from "../paths";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { repository } from "../../content.config.mjs";
+import "../styles/landing.css";
+
+interface Props { zh: boolean; title: string; description: string }
+const { zh, title, description } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+---
+
+<StarlightPage frontmatter={{ title, description, template: "splash", pagefind: false }}>
+  <div class="landing not-content">
+    <slot />
+    <footer class="site-end">
+      <div>
+        <a href={base + "/docs/"}><Roll>{t("Documentation", "文档")}</Roll></a>
+        <a href={base + "/examples/"}><Roll>{t("Examples", "案例")}</Roll></a>
+        <a href={base + "/docs/reference/"}><Roll>SDK / CLI</Roll></a>
+        <a href={repository + "/releases"}><Roll>{t("Releases", "版本发布")}</Roll></a>
+        <a href={repository}><Roll>GitHub</Roll></a>
+        <a href={root + "/generated/licenses.txt"}><Roll>{t("Licenses", "许可证")}</Roll></a>
+      </div>
+    </footer>
+  </div>
+</StarlightPage>

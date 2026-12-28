@@ -1,0 +1,6 @@
+Newstroke by Vladimir Uryvaev, CC0-1.0, U+0020 to U+2BFF.
+Source: KiCad Monkey c85d679, src/py/kicad_monkey/kicad_stroke_font_data.json
+The table is bundled with the Python SDK. No CJK ranges are included.
+The text renderers adapt the glyph decoding in kicad_stroke_font.py.
+See the distribution's THIRD_PARTY_NOTICES.md for the original upstream permission notice.
+The SVG film renderers use fab/svg/_lowering.py as a behavioral reference.

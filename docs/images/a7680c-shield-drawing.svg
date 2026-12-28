@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 460" fill="#f9faf5" stroke="#031f2d" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+  <title>Simcom A7680C Shield — axonometric illustration</title>
+  <defs>
+    <pattern id="hatch" patternUnits="userSpaceOnUse" width="4" height="4">
+      <path d="M2 0v4" stroke-width="1"/>
+    </pattern>
+    <pattern id="dots" patternUnits="userSpaceOnUse" width="5" height="5">
+      <circle cx="2" cy="2" r=".96" stroke="none" fill="#071d29"/>
+    </pattern>
+    <path id="outline" d="M0 6Q0 0 6 0H40V29L44 33H255L260 28V0H294Q300 0 300 6V302L292 310H228L214 324H30L16 310H5L0 305Z"/>
+    <g id="hole">
+      <circle r="10.5" fill="#071d29"/>
+      <path d="M-9 5Q-1 -6 9 5Q0 15 -9 5" stroke="none"/>
+    </g>
+    <g id="contact">
+      <path d="M0 0h5l-35.28 42-4 1-1-1Z" stroke-width="1.2"/>
+      <path d="M3 1l-34 40" fill="none"/>
+    </g>
+    <g id="pins">
+      <use href="#contact"/><use href="#contact" y="14"/><use href="#contact" y="28"/><use href="#contact" y="42"/>
+      <use href="#contact" y="56"/><use href="#contact" y="70"/><use href="#contact" y="84"/><use href="#contact" y="98"/>
+    </g>
+    <g id="socket">
+      <rect width="10" height="10" fill="#071d29" stroke="none"/>
+      <path d="M0 10V0h10L7 3H3v4Z" fill="#53605a" stroke="none"/>
+    </g>
+    <g id="sockets">
+      <use href="#socket"/><use href="#socket" y="14"/><use href="#socket" y="28"/><use href="#socket" y="42"/>
+      <use href="#socket" y="56"/><use href="#socket" y="70"/><use href="#socket" y="84"/><use href="#socket" y="98"/>
+    </g>
+    <g id="header">
+      <path d="M0 0l35.28 -42H53V70L17.72 112H0Z" fill="#071d29"/>
+      <path d="M0 0l35.28 -42V70L0 112Z" fill="#47534e"/>
+      <path d="M0 0l35.28 -42V70L0 112Z" fill="url(#hatch)"/>
+      <path d="M35.28 -42H53V70H35.28Z" fill="#ccd4cb"/>
+      <use href="#sockets" x="39" y="-40"/>
+      <path d="M3 109L34 72" stroke="#fff" stroke-width=".9"/>
+    </g>
+    <g id="cap" stroke-width="1">
+      <path d="M0 0l3.36 -4H17.36V3L14 7H0Z" fill="#071d29"/>
+      <path d="M3.36 -4H17.36V3H3.36Z" fill="#fbfcf7"/>
+      <path d="M6 -4h8v7H6Z" fill="#59625d"/>
+    </g>
+    <g id="passives">
+      <use href="#cap"/><use href="#cap" y="10"/><use href="#cap" y="20"/>
+    </g>
+    <g id="pads" fill="#ffcf61" stroke-width="1">
+      <rect width="6" height="14"/><rect x="10" width="6" height="14"/><rect x="20" width="6" height="14"/>
+      <rect x="30" width="6" height="14"/><rect x="40" width="6" height="14"/><rect x="50" width="6" height="14"/>
+      <rect x="60" width="6" height="14"/><rect x="70" width="6" height="14"/><rect x="80" width="6" height="14"/>
+    </g>
+    <g id="via" stroke-width="1.2"><circle r="3.2"/><circle r="1" fill="#031f2d"/></g>
+    <g id="row">
+      <use href="#via"/><use href="#via" x="9"/><use href="#via" x="18"/><use href="#via" x="27"/>
+    </g>
+    <g id="modem">
+      <rect x="-7" y="-7" width="116" height="120" fill="#00495e"/>
+      <use href="#pads" x="8" y="-15"/><use href="#pads" x="8" y="106"/>
+      <use href="#pads" transform="translate(-1 10) rotate(90)"/><use href="#pads" transform="translate(117 10) rotate(90)"/>
+      <path d="M0 0l15.12 -18h102V88L102 106H0Z" fill="#071d29"/>
+      <path d="M0 0l15.12 -18V88L0 106Z" fill="#bec6bf"/>
+      <path d="M0 0l15.12 -18V88L0 106Z" fill="url(#hatch)"/>
+      <rect x="15.12" y="-18" width="102" height="106" rx="4" stroke-width="2.3"/>
+      <rect x="19" y="-14" width="94" height="98" rx="2" fill="none" stroke-width=".75"/>
+      <g fill="#071d29" stroke="none" font-family="Helvetica,Arial,sans-serif">
+        <text x="28" y="21" font-size="18" letter-spacing="-.8" font-weight="bold">SIMCom</text>
+        <text x="29" y="39" font-size="12" font-family="monospace">A7680C</text>
+        <circle cx="105" cy="76" r="3.2"/>
+      </g>
+      <path d="M29 55H78M29 59H68M29 63H74M29 67H55" stroke-width="1.4"/>
+      <rect x="85" y="49" width="14" height="14" fill="url(#hatch)" stroke-width="1"/>
+    </g>
+    <g id="sim">
+      <path d="M0 0l10.08 -12h68V62L68 74H0Z" fill="#071d29"/>
+      <rect x="10" y="-12" width="68" height="74"/>
+      <path d="M14 42H74V56H14ZM14 -7H74V-2H14Z" fill="url(#dots)" stroke-width="1"/>
+      <path d="M16 7H71V32H16ZM22 9V18L27 23H57L64 16V8" fill="#c1d0c9" stroke-width="1"/>
+      <path d="M9 2h5v23H9ZM74 2h5v23H74ZM9 39h5v15H9ZM74 39h5v15H74Z"/>
+      <path d="M4 74l8.4 -10h6L10 74Zm14 0l8.4 -10h6L24 74Zm14 0l8.4 -10h6L38 74Zm14 0l8.4 -10h6L52 74Zm14 0l8.4 -10h6L66 74Z" stroke-width="1"/>
+    </g>
+    <g id="usb">
+      <path d="M0 0l17.64 -21H67.64V17L50 38H0Z" fill="#aab6ae"/>
+      <rect x="17.64" y="-21" width="50" height="38" rx="2"/>
+      <path d="M0 0l17.64 -21V17L0 38Z" fill="url(#hatch)"/>
+      <path d="M0 38l17.64 -21h50L50 38Z" fill="#071d29"/>
+      <path d="M7 34l10 -12H60L50 34Z" stroke="#c2cec8" stroke-width="1.4" fill="none"/>
+      <path d="M16 28H51" stroke="#fff" stroke-width="2.5"/>
+      <path d="M27 -14h6v9h-6ZM52 -14h6v9h-6Z" fill="#071d29"/>
+      <path d="M23 10H62" stroke-width="1"/>
+    </g>
+  </defs>
+  <g transform="matrix(1 -.5 .84 .58 44 214)">
+    <use href="#outline" x="-35" y="48" fill="url(#dots)" stroke="none" opacity=".6"/>
+    <use href="#pins" x="283" y="42"/><use href="#pins" x="283" y="161"/>
+    <use href="#pins" x="12" y="88"/><use href="#pins" x="12" y="206"/>
+    <use href="#outline" x="-8.4" y="10" fill="#011b29" stroke-width="2.6"/>
+    <use href="#outline" x="-5.88" y="7" fill="#40c6dc" stroke-width="1.6"/>
+    <use href="#outline" x="-3.36" y="4" fill="#071d29"/>
+    <use href="#outline" fill="#0085a5" stroke-width="2.6"/>
+    <g fill="none" stroke="#005674" stroke-width="1.5">
+      <path d="M14 108h30l32 32h55M14 115h28l32 32h66M14 122h26l32 32h60M14 129h24l32 32h56"/>
+      <path d="M14 183h23l36 -17h39M14 192h30l19 -11h46M14 204h49l10 -9h39M14 218h38l14 -12h52"/>
+      <path d="M282 89h-18l-42 42h-45M282 97h-16l-40 40h-40M279 111h-20l-32 32h-37"/>
+      <path d="M287 213h-28l-34 -34h-39M287 226h-30l-40 -40h-33M287 237h-32l-37 -37h-30"/>
+      <path d="M287 251h-40l-30 -30h-32M283 263h-45l-24 -24h-38M283 270h-50l-25 -25h-31"/>
+      <path d="M134 211v38l-29 30v25M144 216v38l-25 26v21M155 217v39l-23 27v23"/>
+    </g>
+    <path d="M28 64H133V36H178V79H242V107H158V125H58L28 95ZM235 160H265V189H249L235 175Z" fill="url(#dots)" stroke="none" opacity=".46"/>
+    <path d="M25 287H72L88 271H185M117 110H263M185 283H240V300" stroke-width="1.5" stroke="#fafcf6" fill="none"/>
+    <use href="#hole" x="15" y="14"/><use href="#hole" x="284" y="20"/>
+    <use href="#hole" x="43" y="307"/><use href="#hole" x="199" y="306"/>
+    <use href="#row" x="52" y="115"/><use href="#row" x="137" y="51"/><use href="#row" x="137" y="60"/>
+    <use href="#row" x="48" y="236"/><use href="#row" x="236" y="140"/>
+    <use href="#row" x="222" y="291"/><use href="#via" x="248" y="116"/><use href="#via" x="266" y="124"/>
+    <use href="#header" x="277" y="36"/><use href="#header" x="277" y="155"/>
+    <use href="#passives" x="231" y="86"/><use href="#passives" x="242" y="176"/>
+    <use href="#cap" x="215" y="151"/><use href="#passives" x="146" y="76"/>
+    <use href="#cap" x="174" y="91"/><use href="#passives" x="72" y="212"/>
+    <use href="#sim" x="45" y="35"/><use href="#usb" x="188" y="22"/>
+    <use href="#modem" x="123" y="131"/>
+    <use href="#passives" x="41" y="252"/><use href="#passives" x="110" y="252"/>
+    <use href="#cap" x="132" y="266"/><use href="#cap" x="158" y="257"/>
+    <use href="#cap" x="203" y="268"/><use href="#cap" x="181" y="267"/>
+    <path d="M220 238l7 -8h28v25l-7 8h-28Z" fill="#071d29"/>
+    <rect x="227" y="230" width="28" height="25"/><circle cx="241" cy="242" r="8" fill="#071d29"/>
+    <path d="M58 293l8.4 -10H184V305L175.6 315H58Z" fill="#071d29"/>
+    <rect x="66.4" y="283" width="117.6" height="22"/>
+    <path d="M90 283v22M104 283v22M118 283v22" stroke-width="5"/>
+    <use href="#header" x="6" y="82"/><use href="#header" x="6" y="200"/>
+  </g>
+</svg>

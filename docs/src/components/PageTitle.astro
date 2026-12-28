@@ -1,0 +1,25 @@
+---
+import PageTitle from "@astrojs/starlight/components/PageTitle.astro";
+import OrbitTrace from "./OrbitTrace.astro";
+import Showcase from "./motion/Showcase.astro";
+import SceneNotes from "./motion/SceneNotes.astro";
+import { pageLocation } from "../paths";
+
+const { zh, route } = pageLocation(Astro.url.pathname);
+const landing = Astro.locals.starlightRoute.entry.data.template === "splash";
+---
+{!landing && <PageTitle />}
+{route === "/examples/a7680c/" && (
+  <div class="case-preview">
+    <Showcase zh={zh} article />
+    <SceneNotes zh={zh} article />
+  </div>
+)}
+{route === "/examples/orbit/" && <div class="case-preview"><OrbitTrace zh={zh} /></div>}
+<style>
+  .case-preview { margin-top: 1.5rem; }
+  :global(.content-panel:has(.case-preview) h1) { text-wrap: balance; }
+  @media (max-width: 40rem) {
+    :global(.content-panel:has(.case-preview) h1:lang(zh)) { font-size: clamp(1.35rem,7.2vw,2rem); }
+  }
+</style>

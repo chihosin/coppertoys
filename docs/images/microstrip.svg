@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 460" fill="none" stroke="#032636" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+  <title>openEMS — microstrip, dielectric and ground with two measurement planes</title>
+  <defs>
+    <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#032636" stroke="none"/>
+    </pattern>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="skewX(-25)">
+      <path d="M0 0V6" stroke-width="2"/>
+    </pattern>
+    <path id="sheet" d="M30 265L480 40L630 115L180 340Z"/>
+    <g id="plane" transform="skewY(26.565)">
+      <rect width="150" height="78" y="-78" fill="#adf5ff" fill-opacity=".56"/>
+      <path d="M0 -15.6H150M0 -31.2H150M0 -46.8H150M0 -62.4H150M15 0V-78M30 0V-78M45 0V-78M60 0V-78M75 0V-78M90 0V-78M105 0V-78M120 0V-78M135 0V-78" stroke="#00536c" stroke-width="1.1" opacity=".7"/>
+      <path d="M0 0V-78H150V0" stroke-width="3"/>
+      <path d="M75 0V-78" stroke-dasharray="4 6"/>
+      <circle cx="75" r="6" fill="#ffca55"/>
+    </g>
+  </defs>
+  <use href="#sheet" y="85" fill="url(#dots)" opacity=".65" stroke="none"/>
+  <g transform="translate(0 53)">
+    <use href="#sheet" y="7" fill="#032636"/>
+    <use href="#sheet" fill="#ffbd45"/>
+    <path d="M37 265L480 44L622 115L180 336Z" stroke="#ffe595" stroke-width="3"/>
+    <use href="#sheet" fill="url(#dots)" opacity=".28" stroke="none"/>
+  </g>
+  <path d="M30 265v53M180 340v53M630 115v53" stroke-dasharray="5 6"/>
+  <path d="M30 265L180 340L630 115V135L180 360L30 285Z" fill="#4cd0e8"/>
+  <path d="M30 265L180 340V360L30 285Z" fill="url(#hatch)"/>
+  <use href="#sheet" fill="#0085a5"/>
+  <path d="M38 265L480 44L622 115L180 336Z" stroke="#55c9df" stroke-width="2"/>
+  <path d="M97 299L547 74L563 82V87L113 312L97 304Z" fill="#032636"/>
+  <path d="M97 299L547 74L563 82L113 307Z" fill="#ffca55"/>
+  <path d="M103 299L547 77" stroke="#fff3c6"/>
+  <use href="#plane" x="367.5" y="96.25"/>
+  <g transform="matrix(1 -.5 0 1 217.5 246.25)">
+    <path d="M0 -43H225" stroke-width="1.8" stroke-dasharray="6 6"/>
+    <g stroke-width="10"><path id="wave" d="M0 -43C18 -129 38 43 56.25 -43S94.5 43 112.5 -43S151 43 168.75 -43S207 43 225 -43" /></g>
+    <use href="#wave" stroke="#ffcd50" stroke-width="5"/>
+  </g>
+  <use href="#plane" x="142.5" y="208.75"/>
+  <g transform="matrix(1 -.5 0 1 292.5 283.75)">
+    <path d="M0 24V142M225 24V142" stroke-dasharray="5 6" stroke-width="2"/>
+    <path d="M0 127H225M13 120L0 127L13 134M212 120L225 127L212 134"/>
+    <text x="112.5" y="111" text-anchor="middle" fill="#032636" stroke="none" font-family="monospace" font-weight="bold" font-size="27">30 mm</text>
+  </g>
+</svg>

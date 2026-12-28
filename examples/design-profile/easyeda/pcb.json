@@ -1,0 +1,35 @@
+{
+  "format": "easyeda.pcb-intent.draft-1",
+  "status": "synthetic-example",
+  "fabricatorStackId": null,
+  "outline": "preserve-existing",
+  "layerRolesTopToBottom": [
+    "components-and-signals",
+    "ground-reference",
+    "power-and-signals",
+    "signals"
+  ],
+  "ordinarySignal": {
+    "preferredWidthMil": 10,
+    "escapeWidthMil": 6,
+    "via": "default-through",
+    "restorePreferredWidthAfterEscape": true
+  },
+  "requiresProjectRules": [
+    "controlled-impedance",
+    "differential-pair",
+    "power",
+    "matched-length"
+  ],
+  "rankFeasibleLayoutsBy": [
+    "shorter-unreferenced-length-on-noncritical-signals",
+    "shorter-length-below-preferred-width",
+    "fewer-signal-layer-changes",
+    "smaller-area-if-outline-is-variable"
+  ],
+  "silkscreen": {
+    "fontFamily": "JetBrains Mono",
+    "fontWeight": 700,
+    "readingSide": "mounted-side"
+  }
+}

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 460" stroke="#032636" stroke-width="2" stroke-linejoin="round" fill="#ffce62">
+  <title>Orbit — 24 signal paths above the ground return ring</title>
+  <defs>
+    <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#032636" stroke="none"/>
+    </pattern>
+    <g id="disc">
+      <circle r="210" cy="22" fill="#032636" stroke-width="4"/>
+      <circle r="210" cy="15" fill="#55d8ed" stroke-width="3"/>
+      <circle r="210" cy="10" fill="#032636"/>
+      <circle r="210" stroke-width="4"/>
+      <circle r="201" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="2 7"/>
+    </g>
+    <g id="via">
+      <circle cx="172" r="6"/>
+      <circle cx="172" r="2.8" fill="#032636" stroke="none"/>
+    </g>
+    <g id="mount">
+      <circle r="13" cx="186" fill="#f0ffff" stroke-width="3"/>
+      <circle r="9" cx="186" fill="#032636"/>
+    </g>
+    <g id="quarter">
+      <use href="#mount" transform="rotate(45)"/>
+      <use href="#via" transform="rotate(-37.5)"/><use href="#via" transform="rotate(-22.5)"/>
+      <use href="#via" transform="rotate(-7.5)"/><use href="#via" transform="rotate(7.5)"/>
+      <use href="#via" transform="rotate(22.5)"/><use href="#via" transform="rotate(37.5)"/>
+    </g>
+    <g id="drills">
+      <use href="#quarter"/><use href="#quarter" transform="rotate(90)"/>
+      <use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+    </g>
+    <g id="pair">
+      <path d="M119 0H172" stroke="#032636" stroke-width="9"/>
+      <path d="M119 0H172" stroke="#ffce62" stroke-width="4"/>
+      <rect x="122" y="-10" width="15" height="20" rx="1"/>
+      <rect x="149" y="-10" width="15" height="20" rx="1"/>
+    </g>
+    <g id="fan">
+      <g stroke-width="7"><path id="tracks" d="M42 -28H62L76 -46L89 -68L101 -78 M42 -17H62L85 -25L103 -43L119 -49 M42 -6H62L88 -2L111 -15L127 -17 M42 6H62L86 21L111 15L127 17 M42 17H62L78 42L103 43L119 49 M42 28H62L64 60L89 68L101 78" fill="none"/></g>
+      <use href="#tracks" stroke="#75e2f1" stroke-width="3.5"/>
+      <path d="M35 -32h17v8H35z M35 -21h17v8H35z M35 -10h17v8H35z M35 2h17v8H35z M35 13h17v8H35z M35 24h17v8H35z" stroke-width="1.4"/>
+      <use href="#pair" transform="rotate(-37.5)"/><use href="#pair" transform="rotate(-22.5)"/>
+      <use href="#pair" transform="rotate(-7.5)"/><use href="#pair" transform="rotate(7.5)"/>
+      <use href="#pair" transform="rotate(22.5)"/><use href="#pair" transform="rotate(37.5)"/>
+    </g>
+    <g id="row" fill="#032636" stroke="none">
+      <circle cx="-14" r="3.4"/><circle r="3.4"/><circle cx="14" r="3.4"/>
+    </g>
+  </defs>
+  <ellipse cx="330" cy="315" rx="241" ry="128" fill="url(#dots)" opacity=".65" stroke="none"/>
+  <g transform="translate(330 280) scale(1.14 .61)">
+    <use href="#disc" fill="#38c6b5"/>
+    <g transform="rotate(-15)">
+      <g stroke-width="14"><path id="return" d="M-172 0H172M0 -172V172" transform="rotate(-7.5)"/></g>
+      <use href="#return" stroke="#ffcf61" stroke-width="9"/>
+      <circle r="172" fill="none" stroke-width="14"/>
+      <circle r="172" fill="none" stroke="#ffcf61" stroke-width="9"/>
+      <use href="#drills"/>
+    </g>
+  </g>
+  <path d="M146.4 200V337M513.6 87V223M224 47V182M436 242V378" stroke-dasharray="6 5"/>
+  <g transform="translate(330 147) scale(1.14 .61)">
+    <use href="#disc" fill="#0086a4"/>
+    <g transform="rotate(-15)">
+      <rect x="-58" y="-58" width="116" height="116" rx="5" fill="#034e68"/>
+      <rect x="-25" y="-25" width="50" height="50"/>
+      <use href="#row" y="-14"/><use href="#row"/><use href="#row" y="14"/>
+      <use href="#fan"/><use href="#fan" transform="rotate(90)"/>
+      <use href="#fan" transform="rotate(180)"/><use href="#fan" transform="rotate(270)"/>
+      <use href="#drills"/>
+    </g>
+  </g>
+</svg>

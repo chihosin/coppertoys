@@ -1,0 +1,15 @@
+{
+  "sha256": "bf663637166ca82b9f7eebb7cc2870775942bc438dbe72c391ad0a15964d352a",
+  "blocks": [
+    "# 从原理图网络追踪到 PCB 焊盘",
+    "原理图中的一条信号连接了哪些焊盘？以 [A7680C 扩展板](../Simcom-A7680C-Shield.md#where-does-the-field-concentrate)为例，射频馈线从 U2 的第 32 脚引出。只要已保存的板关联了原理图，就可以用同样的方法追踪引脚与焊盘的对应关系。",
+    "## 从网络找到焊盘",
+    "[确认目标板](project.md)，保留 `MANIFEST` 和 `BOARD` 环境变量。从关联的原理图页中选取完整网络名。Orbit 没有原理图。只有 PCB 时可以[直接查询焊盘](design.md#read-an-orbit-pad)。",
+    "在 Bash 中把示例名称换成你要查询的网络名。",
+    "将下面的只读示例保存在工程目录外，命名为 `trace_pins.py`。在同一终端运行 `coppertoys python trace_pins.py`。",
+    "## 解读结果",
+    "每条连接的第一行依次给出图页实例、器件位号、引脚和 PCB 网络名。后续每行给出一个焊盘的编号、本地 ID 和中心坐标，单位为毫米。同一图页多次使用时，需保留实例路径。多个焊盘也可能共用一个编号。",
+    "如果出现 `Unknown schematic net`，请核对网络名的拼写和所选的板。如果某个引脚下没有焊盘记录，调整布局前先核对[封装分配](../Library.md)。",
+    "确认引脚和焊盘对应无误后，再[检查铜层是否实际连通](inspection.md#check-copper-connectivity)。引脚分组和重复图页的处理方式见[原理图 API（英文）](../Schematic.md)。"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "sha256": "c3b051452aa1cd9986168db18de112243923ee66e7c8a0db3dbe1dafa1eef8af",
+  "blocks": [
+    "# Python SDK 与命令行参考",
+    "GitHub 上的参考资料随 Main 更新。使用新函数或选项前，请先核对[安装通道和版本](start.md#updates)。",
+    "## Python SDK",
+    "| 入口 | 用途 | 详细说明 |\n| --- | --- | --- |\n| `Project.read` | 读取已保存的工程目录和 Board 条目 | [用 Python 读取](project.md#read-with-python) |\n| `EasyEDADesign.from_file` | 打开设计，查询对象或拟定改动 | [原理图连接](schematics.md) · [设计流程（英文）](../NativeDesign.md) |\n| `PCB.inspect` 和 `PCB.rules` | 查询封装、走线和规则定义 | [布局查询](design.md#inspect-a-net) · [规则适用范围（英文）](../PCB.md#rule-scope) |\n| `CopperBoard.audit` | 检查已保存铜层的连通性 | [铜层检查](inspection.md#check-copper-connectivity) |\n| `quality.routing_profile` | 测量线段长度和交点夹角 | [走线几何](inspection.md#check-trace-geometry) |",
+    "完整列表见 [API 清单](../sdk/api.csv)、[支持的接口](../sdk/support.md)和[兼容性说明](../sdk/compatibility.md)。查询器件数据请参阅[原理图](../Schematic.md)和[元件库](../Library.md)英文参考。",
+    "## 命令行",
+    "用 `coppertoys` [查询工程](project.md)、调用专业版客户端或[配置助手](agent.md)。用 `ctc` 生成图纸和导出文件。",
+    "查看已安装的版本与当前环境支持的命令。",
+    "- [Cruncher](../../packages/coppertoys_cruncher/README.md) 可导出图纸、装配数据、光绘文件及 3D 模型。\n- [KiTherm](../../packages/coppertoys_kitherm/README.md) 将铜层转换为热模型，在支持的平台上求解温度场。\n- [openEMS 适配器](../../packages/coppertoys_openems/README.md) 配合独立求解器完成传输线建模与场图输出。",
+    "## 常见问题",
+    "| 现象 | 优先检查 |\n| --- | --- |\n| 刚做的修改没有显示 | [磁盘文件与编辑器状态](projects.md#saved-files-and-editor-state) |\n| 引脚找不到对应焊盘 | [图页实例和封装分配](schematics.md#read-the-results) |\n| 规则没有可用的限制值 | [规则适用范围和未解析的选择器（英文）](../PCB.md#rule-scope) |\n| 3D 视图中缺少器件 | [模型来源和装配方案（英文）](../SOLID.md#model-sources-and-assembly-plans) |"
+  ]
+}

@@ -1,0 +1,104 @@
+---
+import ChevronLeft from "@lucide/astro/icons/chevron-left";
+import ChevronRight from "@lucide/astro/icons/chevron-right";
+
+const { zh = false } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+// Reproduce the radial construction in examples/orbit.py, converting the Y axis for SVG.
+const polar = (r: number, angle: number) => {
+  const a = angle * Math.PI / 180;
+  return [r * Math.cos(a), -r * Math.sin(a)].map(n => Number(n.toFixed(2))).join(" ");
+};
+const spokes = Array.from({length:24}, (_,i) => {
+  const offset = (i%6-2.5)*43;
+  const angle = (i%6)*15 - 37.5;
+  return { offset, angle, side: Math.floor(i/6)*90, name: "CH"+String(i+1).padStart(2,"0") };
+});
+---
+<div class="orbit-trace not-content" data-pagefind-ignore>
+  <div class="orbit-title"><strong>ORBIT</strong><span>Ø 40.64 mm</span></div>
+  <svg viewBox="-1350 -860 2700 1720" aria-hidden="true">
+    <circle r="800" fill="#0a3541" stroke="#62beba" stroke-width="5"/>
+    <circle r="779" fill="none" stroke="#4b9b9e" stroke-width="20" stroke-dasharray="3 31"/>
+    <polygon points={spokes.map(({angle,side})=>polar(655,angle+side)).join(" ")} stroke="#3388b0" stroke-width="34" fill="none"/>
+    {[7.5,97.5,187.5,277.5].map(angle => <path transform={`rotate(${-angle})`} d="M0 0H655" stroke="#3388b0" stroke-width="34"/>)}
+    {[45,135,225,315].map(angle => <circle transform={`rotate(${angle})`} cx="708" r="42" stroke="#9fbcb1" stroke-width="5" fill="#061924"/>)}
+    <rect x="-95" y="-95" width="190" height="190" fill="#ffd387"/>
+    {[-54,0,54].map(x => [-54,0,54].map(y => <circle cx={x} cy={y} r="10" fill="#071c29"/>))}
+    {spokes.map(({offset,angle,side,name},i)=>(
+      <g transform={`rotate(${-side})`} class:list={["spoke",{active:i===5}]} data-pin={i+1}>
+        <rect x="136" y={-offset-12} width="64" height="24"/>
+        <path d={`M168 ${-offset}H237L${polar(337,angle+6)} ${polar(425,angle)} ${polar(496,angle)}`}
+          stroke="currentColor" fill="none" stroke-width="15" stroke-linejoin="round" pathLength="1"/>
+        <g transform={`rotate(${-angle})`}>
+          <rect x="470" y="-38" width="52" height="76"/><rect x="568" y="-38" width="52" height="76"/>
+          <path d="M594 0H655" stroke="currentColor" stroke-width="22"/>
+          <circle cx="655" r="18"/><circle cx="655" r="8" fill="#061924"/>
+          <path class="hit" d="M300 -34L677 -76V76L300 34Z" fill="transparent"><title>{name}</title></path>
+        </g>
+      </g>
+    ))}
+    <path d="M-1300-691H-1123L-850-418H-563M1290 689H1120L830 399H554" fill="none" stroke="var(--ink)" stroke-width="4"/>
+    <g fill="var(--ink)" font-size="66" font-family="var(--sl-font-mono)">
+      <text x="-1300" y="-735">L2 · GND</text><text x="1290" y="780" text-anchor="end">L1 · Cu</text>
+    </g>
+  </svg>
+  <div class="channel">
+    <button type="button" data-step="-1" aria-label={t("Previous channel","上一通道")}><ChevronLeft size={18}/></button>
+    <select aria-label={t("Orbit channel","Orbit 通道")}>
+      {spokes.map(({name},i) => <option value={i+1} selected={i===5}>{name}</option>)}
+    </select>
+    <button type="button" data-step="1" aria-label={t("Next channel","下一通道")}><ChevronRight size={18}/></button>
+    <output>U1.6 → R6.1</output>
+  </div>
+</div>
+<script>
+  for (const plot of document.querySelectorAll(".orbit-trace")) {
+    const select = plot.querySelector("select")!;
+    const output = plot.querySelector("output")!;
+    const spokes = plot.querySelectorAll<SVGGElement>(".spoke");
+    function show(pin:number) {
+      select.value = String(pin);
+      spokes.forEach(spoke => spoke.classList.toggle("active",spoke.dataset.pin === select.value));
+      output.value = "U1." + pin + " → R" + pin + ".1";
+    }
+    for (const button of plot.querySelectorAll<HTMLButtonElement>("[data-step]")) {
+      button.addEventListener("click", () => show((Number(select.value)-1+Number(button.dataset.step)+spokes.length)%spokes.length+1));
+    }
+    select.addEventListener("change", () => show(Number(select.value)));
+    for (const spoke of spokes) spoke.addEventListener("click", () => show(Number(spoke.dataset.pin)));
+  }
+</script>
+<style>
+  .orbit-trace {
+    background: var(--plot);
+    color: var(--ink); min-width: 0;
+    font: .95rem var(--sl-font-mono);
+  }
+  :global(.case-preview) .orbit-trace { border: var(--rule) solid var(--ink); }
+  .orbit-trace > svg { display: block; width: 100%; max-height: 23rem; }
+  .orbit-title, .channel { display: flex; align-items: center; background: var(--paper); }
+  .orbit-title { justify-content: space-between; padding: .78rem 1rem; border-bottom: 1px solid var(--ink); }
+  .orbit-title strong { font: 1rem var(--display); letter-spacing: .06em; }
+  .orbit-title span { font-size: .83rem; color: var(--brand); }
+  .spoke { color: #c79253; fill: currentColor; cursor: pointer; }
+  .spoke.active { color: var(--amber); filter: drop-shadow(0 0 12px #ffc652ab); }
+  .spoke:hover { color: #fff9da; }
+  .spoke.active > path { stroke: var(--cyan); stroke-width: 24; }
+  @media (prefers-reduced-motion: no-preference) {
+    .spoke.active > path { stroke-dasharray: 1; animation: draw-path .75s ease-out; }
+    @keyframes draw-path { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  }
+  .channel { border-top: 1px solid var(--ink); }
+  .channel select, .channel button {
+    cursor: pointer; font: inherit; color: var(--ink); background: var(--paper); border: 0;
+    border-right: 1px solid var(--ink); height: 2.85rem; padding-inline: .6rem;
+  }
+  .channel button { display: grid; place-content: center; }
+  .channel button:hover { color: var(--navy); background: var(--amber); }
+  .channel output { margin-left:auto; padding-inline: .8rem; color: var(--brand); }
+  @media (max-width: 33rem) {
+    .channel { font-size: .78rem; }
+    .channel output { padding-inline: .45rem; }
+  }
+</style>

@@ -1,0 +1,33 @@
+{
+  "name": "coppertoys-site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "scripts": {
+    "prepare:content": "node scripts/prepare.mjs",
+    "dev": "npm run prepare:content && astro dev --host 127.0.0.1",
+    "check": "npm run prepare:content && astro check",
+    "test": "node --test tests/*.test.mjs",
+    "build": "npm run prepare:content && astro build && node scripts/check-output.mjs",
+    "preview": "astro preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "@astrojs/check": "0.9.12",
+    "@astrojs/markdown-satteri": "0.5.1",
+    "@astrojs/starlight": "0.43.4",
+    "@fontsource-variable/space-grotesk": "6.0.0",
+    "@fontsource/fusion-pixel-12px-proportional-sc": "6.0.0",
+    "@fontsource/ibm-plex-mono": "6.0.0",
+    "@lucide/astro": "1.96.0",
+    "astro": "7.5.3",
+    "github-slugger": "2.0.0",
+    "parse5": "8.1.1",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "typescript": "5.9.3",
+    "unified": "11.0.5",
+    "unist-util-visit": "5.2.0"
+  }
+}

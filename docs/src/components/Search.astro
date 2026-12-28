@@ -1,0 +1,63 @@
+---
+import Search from "@astrojs/starlight/components/Search.astro";
+import BookOpen from "@lucide/astro/icons/book-open";
+import Terminal from "@lucide/astro/icons/terminal";
+import Cpu from "@lucide/astro/icons/cpu";
+import Activity from "@lucide/astro/icons/activity";
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import "../styles/search.css";
+
+interface Props { zh: boolean; prefix: string }
+const { zh, prefix } = Astro.props;
+const links = [
+  { icon: BookOpen, label: zh ? "快速开始" : "Get started", path: "/docs/start/" },
+  { icon: Terminal, label: "SDK / CLI", path: "/docs/reference/" },
+  { icon: Cpu, label: zh ? "A7680C 扩展板" : "A7680C Shield", path: "/examples/a7680c/" },
+  { icon: Activity, label: zh ? "射频与热仿真" : "RF & thermal", path: "/docs/simulation/" },
+];
+---
+
+<Search />
+<template id="search-shortcuts" data-prompt={zh ? "搜索文档和案例…" : "Search the site…"}>
+  <div class="search-shortcuts">
+    <p class="search-caption">{zh ? "快速访问" : "Quick links"}</p>
+    <div class="search-links">
+      {links.map(({ icon: Icon, label, path }) => (
+        <a href={prefix + path}>
+          <Icon size={19} aria-hidden="true" />{label}<ArrowUpRight size={17} aria-hidden="true" />
+        </a>
+      ))}
+    </div>
+  </div>
+</template>
+
+<script>
+  // Starlight owns the modal, shortcuts and Pagefind initialization on idle.
+  const dialog = document.querySelector<HTMLDialogElement>("site-search dialog")!;
+  const template = document.querySelector<HTMLTemplateElement>("#search-shortcuts")!;
+  const container = dialog.querySelector(".search-container");
+  if (container) {
+    container.append(template.content);
+    const prepareInput = (input: HTMLInputElement) => {
+      input.placeholder = template.dataset.prompt!;
+      input.setAttribute("aria-label", input.title);
+      if (dialog.open) input.focus();
+    };
+    const input = container.querySelector("input");
+    if (input) prepareInput(input);
+    else {
+      const observer = new MutationObserver(() => {
+        const input = container.querySelector("input");
+        if (!input) return;
+        observer.disconnect();
+        prepareInput(input);
+      });
+      observer.observe(container, { childList: true, subtree: true });
+    }
+    dialog.addEventListener("click", event => {
+      if ((event.target as Element).closest(".pagefind-ui__search-clear")) {
+        container.querySelector("input")?.focus();
+      }
+    });
+  }
+</script>

@@ -1,0 +1,164 @@
+name: Documentation site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/src/**
+      - docs/public/**
+      - docs/scripts/**
+      - docs/guides/**
+      - docs/i18n/**
+      - docs/images/**
+      - docs/Orbit.md
+      - docs/Simcom-A7680C-Shield.md
+      - docs/*.config.mjs
+      - docs/package*.json
+      - docs/tsconfig.json
+      - CHANGELOG.md
+      - .github/workflows/pages.yml
+  pull_request:
+    paths:
+      - docs/**
+      - README.md
+      - CHANGELOG.md
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified site from main to GitHub Pages
+        type: boolean
+        default: false
+  workflow_run:
+    workflows: [Main builds, Nightly builds]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documentation-site-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.repository == 'chihosin/coppertoys' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((github.event.workflow_run.path == '.github/workflows/main-builds.yml' && github.event.workflow_run.event == 'workflow_run') ||
+        (github.event.workflow_run.path == '.github/workflows/nightly-builds.yml' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'))) &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      main_index_sha256: ${{ steps.indices.outputs.main }}
+      nightly_index_sha256: ${{ steps.indices.outputs.nightly }}
+    permissions:
+      contents: read
+      pages: read
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+      - name: Read the configured Pages URL
+        id: pages
+        if: &publish github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Build and check the published paths
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+        run: npm run build
+      - name: Include the published development indices
+        if: *publish
+        id: indices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for channel in main nightly; do
+            python3 -IB ../tools/main_index.py "$GITHUB_REPOSITORY" --channel "$channel" --for-pages > "$RUNNER_TEMP/$channel.json"
+            if [[ -s "$RUNNER_TEMP/$channel.json" ]]; then
+              mkdir -p dist/channels
+              cp "$RUNNER_TEMP/$channel.json" "dist/channels/$channel.json"
+              echo "$channel=$(sha256sum "dist/channels/$channel.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+            fi
+          done
+      - name: Package the verified site
+        if: *publish
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/dist
+
+  deploy:
+    if: *publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Verify the public development indices
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          MAIN_SHA256: ${{ needs.build.outputs.main_index_sha256 }}
+          NIGHTLY_SHA256: ${{ needs.build.outputs.nightly_index_sha256 }}
+        run: |
+          verify_index() {
+            local channel=$1 expected=$2
+            [[ -n "$expected" ]] || return 0
+            local url="${PAGE_URL%/}/channels/$channel.json"
+            for attempt in {1..12}; do
+              if curl -fsSL --user-agent CopperToys --max-time 10 "$url?sha256=$expected&attempt=$attempt" -o "$RUNNER_TEMP/public-$channel.json" &&
+                [[ "$(sha256sum "$RUNNER_TEMP/public-$channel.json" | cut -d' ' -f1)" == "$expected" ]]; then
+                return 0
+              fi
+              sleep 5
+            done
+            echo "The published $channel index does not match the deployed artifact." >&2
+            return 1
+          }
+          verify_index main "$MAIN_SHA256"
+          verify_index nightly "$NIGHTLY_SHA256"
+
+  retain-builds:
+    if: github.repository == 'chihosin/coppertoys' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          sparse-checkout: tools/main_index.py
+          sparse-checkout-cone-mode: false
+      - name: Retain the publicly deployed development archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_SHA256: ${{ needs.build.outputs.main_index_sha256 }}
+          NIGHTLY_SHA256: ${{ needs.build.outputs.nightly_index_sha256 }}
+        run: |
+          if [[ -n "$MAIN_SHA256" ]]; then
+            python3 -IB tools/main_index.py "$GITHUB_REPOSITORY" --channel main --retain-latest "$MAIN_SHA256"
+          fi
+          if [[ -n "$NIGHTLY_SHA256" ]]; then
+            python3 -IB tools/main_index.py "$GITHUB_REPOSITORY" --channel nightly --retain-latest "$NIGHTLY_SHA256"
+          fi

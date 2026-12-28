@@ -1,0 +1,165 @@
+---
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Play from "@lucide/astro/icons/play";
+import { workflowStages } from "../../content.config.mjs";
+import { localeRoot } from "../paths";
+import Roll from "./Roll.astro";
+import Schematic from "./workflows/Schematic.astro";
+import Layout from "./workflows/Layout.astro";
+import Review from "./workflows/Review.astro";
+import Assembly from "./workflows/Assembly.astro";
+
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+const motion = "/examples/a7680c/motion/";
+const tasks = [
+  {
+    guide: workflowStages.schematics, Art: Schematic,
+    detail: t("Trace RF_MAIN from pin 32 of U2 on the schematic to the matching pads on the PCB.",
+      "从原理图上 U2 的第 32 脚出发，沿 RF_MAIN 找到 PCB 上对应的焊盘。"),
+    example: workflowStages.schematics[1] + "#match-a-net-to-its-pads",
+    link: t("Trace a net", "追踪网络"),
+  },
+  {
+    guide: workflowStages.design, Art: Layout,
+    detail: t("Place the connectors, route the USB pair and keep copper clear of the antenna on all four layers.",
+      "固定连接器，布设 USB 差分对。铺铜时，为天线保留四层净空。"),
+    example: motion + "#routing", link: t("Watch routing", "查看布线动画"),
+  },
+  {
+    guide: workflowStages.inspection, Art: Review,
+    detail: t("Find sharp trace junctions, inspect the RF field and see how the hotspot moves when you switch power inputs.",
+      "检查走线分支的夹角，对比射频电场，再看切换供电路径后热点如何移动。"),
+    example: motion + "#checks", link: t("Replay checks", "回放检查与仿真"),
+  },
+  {
+    guide: workflowStages.fabrication, Art: Assembly,
+    detail: t("Export Gerbers and drill files. Check fitted parts and connector positions in the 3D assembly.",
+      "导出 Gerber 和钻孔文件，在 3D 装配模型中核对器件和接口位置。"),
+    example: "/examples/a7680c/#from-schematic-to-placement", link: t("View assembly", "查看装配图"),
+  },
+];
+---
+<section class="workflows" id="workflows" aria-labelledby="workflows-title">
+  <div class="workflow-head">
+    <h2 id="workflows-title">{t("PCB workflows","PCB 工作流")}</h2>
+    <a href={base+"/docs/"}><Roll>{t("All guides","全部指南")}</Roll><ArrowUpRight size={18}/></a>
+  </div>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <linearGradient id="wf-gold" x2=".25" y2="1">
+        <stop stop-color="#fff2ac"/><stop offset=".48" stop-color="#ffd276"/><stop offset="1" stop-color="#eda039"/>
+      </linearGradient>
+      <linearGradient id="wf-metal" x2=".7" y2="1">
+        <stop stop-color="#f9fcf3"/><stop offset=".31" stop-color="#c2d7db"/><stop offset=".52" stop-color="#f8fff9"/>
+        <stop offset=".8" stop-color="#e1e9e6"/><stop offset="1" stop-color="#a8c5ca"/>
+      </linearGradient>
+      <linearGradient id="wf-mask" x2=".45" y2="1">
+        <stop stop-color="#16afa3"/><stop offset=".62" stop-color="#068890"/><stop offset="1" stop-color="#006b79"/>
+      </linearGradient>
+      <pattern id="wf-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="8" cy="8" r="1" fill="#accfdf"/>
+      </pattern>
+      <pattern id="wf-shade" width="4" height="4" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1.1" fill="#164658"/>
+      </pattern>
+    </defs>
+  </svg>
+  <div class="workflow-grid">
+    {tasks.map(({guide: [,path,en,cn],Art,detail,example,link}) => (
+      <article>
+        <a class="guide" href={base+path}>
+          <h3>{t(en,cn)}<ArrowUpRight size={21}/></h3>
+          <p>{detail}</p>
+        </a>
+        <a class="specimen" href={base+example} aria-label={link}>
+          <Art />
+          <span>{example.startsWith(motion) ? <Play size={14} fill="currentColor"/> : <ArrowUpRight size={17}/>}{link}</span>
+        </a>
+      </article>
+    ))}
+  </div>
+</section>
+
+<script>
+  // Play once on entry. Returning to a diagram by mouse or keyboard replays it.
+  const threshold = .15;
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.intersectionRatio < threshold) continue;
+      entry.target.setAttribute("data-visible", "");
+      observer.unobserve(entry.target);
+    }
+  }, { threshold });
+  for (const item of document.querySelectorAll(".workflow-grid article")) {
+    const art = item.querySelector(".specimen")!;
+    observer.observe(art);
+    const replay = () => {
+      const sequence = art.querySelector("svg")!.getAnimations({subtree:true});
+      if (sequence.every(a => a.playState === "finished")) sequence.forEach(a => a.play());
+    };
+    item.addEventListener("pointerenter", replay);
+    item.addEventListener("focusin", replay);
+  }
+</script>
+
+<style>
+  .workflows {
+    container-type: inline-size; scroll-margin-top: var(--sl-nav-height);
+    padding: clamp(3rem, 16svh - 5rem, 5rem) var(--section-inset);
+    border-bottom: var(--border);
+  }
+  .workflow-head, .workflow-head a, .guide h3 {
+    display: flex; align-items: center; justify-content: space-between; gap: .7rem;
+  }
+  .workflow-head { padding-bottom: clamp(1.35rem, 2cqw, 1.75rem); }
+  .workflow-head a { font-size: .94rem; white-space: nowrap; }
+  .workflow-head a:hover { text-decoration: underline; }
+  .workflow-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--ink); gap: var(--rule); border: var(--border);
+  }
+  article {
+    display: grid; grid-row: span 2; grid-template-rows: subgrid;
+    grid-template-columns: minmax(0,1fr); row-gap: 1px;
+  }
+  .guide { display: block; background: var(--paper); padding: clamp(.95rem, 1.45cqw, 1.3rem); }
+  .guide h3 { font-size: clamp(1.22rem, 1.9cqw, 1.65rem); margin-bottom: .8rem; }
+  .guide h3 :global(svg) { flex: none; }
+  .guide p { font-size: clamp(.95rem, 1.31cqw, 1.125rem); }
+  .guide:is(:hover,:focus-visible) h3 { color: var(--brand); }
+  .workflow-grid a:focus-visible { outline: 3px solid var(--brand); outline-offset: -4px; }
+  .specimen {
+    display: grid; place-items: center; position: relative; overflow: clip; container-type: inline-size;
+    background: radial-gradient(#83bfd4 .85px, transparent 1px) center / 24px 24px,
+      linear-gradient(125deg, #dbf7ff, #c8edfa);
+    font: 400 1rem var(--sl-font-mono);
+  }
+  .specimen > :global(svg) { display: block; width: 100%; height: auto; }
+  .specimen :global(text) { font-variant-numeric: tabular-nums; }
+  .specimen :global(.legend) { font-family: var(--sl-font); font-weight: 700; letter-spacing: .025em; }
+  .specimen span {
+    position: absolute; right: 0; bottom: 0; display: flex; align-items: center;
+    padding: min(1.25cqw, .55rem) .8rem; gap: .45rem; background: var(--ink); color: white;
+    font: 600 clamp(.75rem, 2.45cqw, .88rem)/1.2 var(--sl-font); translate: 0 calc(100% + 1px);
+  }
+  article:first-child .specimen span { left: 0; right: auto; }
+  article:nth-child(even) .specimen span { inset: 0 auto auto 0; translate: 0 calc(-100% - 1px); }
+  article .specimen:is(:hover,:focus-visible) span { translate: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .guide h3 :global(svg), .specimen span { transition: translate .3s var(--snap); }
+    .guide:hover h3 :global(svg) { translate: 2px -2px; }
+    .specimen[data-visible] :global(.callout) { animation: reveal .48s var(--at, 1.4s) var(--snap) both; }
+    @keyframes reveal {
+      from { opacity: 0; translate: 0 9px; }
+      75% { translate: 0 -1px; }
+    }
+  }
+  @container (width < 44rem) {
+    .workflow-grid { grid-template-columns: minmax(0,1fr); }
+    .workflow-head a { font-size: .85rem; }
+    .guide h3 { font-size: clamp(1.08rem, 5.1cqw, 1.4rem); margin-bottom: .58rem; }
+  }
+</style>

@@ -1,0 +1,54 @@
+{
+  "unit": "mil",
+  "layers": [
+    {
+      "layerId": 1,
+      "layerType": "TOP",
+      "kind": "copper",
+      "zIndex": 0,
+      "thickness": 1.377953
+    },
+    {
+      "layerId": 361,
+      "layerType": "SUBSTRATE",
+      "kind": "dielectric",
+      "zIndex": 1,
+      "thickness": 7.874016
+    },
+    {
+      "layerId": 15,
+      "layerType": "PLANE",
+      "kind": "copper",
+      "zIndex": 2,
+      "thickness": 0.688976
+    },
+    {
+      "layerId": 362,
+      "layerType": "SUBSTRATE",
+      "kind": "dielectric",
+      "zIndex": 3,
+      "thickness": 43.110236
+    },
+    {
+      "layerId": 16,
+      "layerType": "SIGNAL",
+      "kind": "copper",
+      "zIndex": 4,
+      "thickness": 0.688976
+    },
+    {
+      "layerId": 363,
+      "layerType": "SUBSTRATE",
+      "kind": "dielectric",
+      "zIndex": 5,
+      "thickness": 7.874016
+    },
+    {
+      "layerId": 2,
+      "layerType": "BOTTOM",
+      "kind": "copper",
+      "zIndex": 6,
+      "thickness": 1.377953
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "sha256": "7a3845a52a785f5c47bfd2434269426de5f26098e7ebb9287ab7441263d96934",
+  "blocks": [
+    "# 安装与运行 Orbit",
+    "## 安装工具",
+    "以普通用户身份安装[稳定版](https://github.com/chihosin/coppertoys/releases/latest)，其中包含 Python 3.12、SDK、Cruncher、KiTherm 和 openEMS 适配器。[专业版桌面客户端与 openEMS 求解器](../GettingStarted.md#optional-native-tools)需另行安装。",
+    "### Linux 与 macOS",
+    "将 `export PATH` 这一行加入 Shell 配置文件，新开的终端就能找到命令。Linux ARM64 的热仿真功能仅支持模型转换。",
+    "### Windows x64",
+    "请使用 PowerShell 5.1 或 7，用户目录应位于本地 NTFS 分区。",
+    "将 `%USERPROFILE%\\.local\\share\\coppertoys\\managed\\current\\commands` 加入用户 PATH，让新终端也能找到命令。",
+    "## 快速开始",
+    "无需打开编辑器即可生成双层测试板。请保留当前终端，后续的 [Orbit 教程](../Orbit.md)会用到这里的临时目录。",
+    "**Linux 与 macOS**",
+    "**Windows PowerShell**",
+    "打开输出目录中的 `board.svg` 和 `copper.svg`。应看到 73 个焊盘、152 段走线和 33 个过孔，短路、未连通网络和悬空端点均为零。",
+    "## 更新",
+    "运行 `coppertoys status` 查看当前通道与软件包版本。新安装默认使用 Stable。运行 `coppertoys upgrade --check` 检查更新，使用 `coppertoys upgrade` 在当前通道安装更新。",
+    "要试用[通过测试的 Main 构建](https://github.com/chihosin/coppertoys/releases/tag/main-builds)，运行 `coppertoys upgrade --channel main`。使用 `coppertoys upgrade --channel stable` 切回稳定版。Main 可能包含稳定版尚未发布的改动，使用仅适用于开发版本的示例前，请在 `status` 中核对提交。 如需使用每晚由计划 CI 构建的 [Nightly](https://github.com/chihosin/coppertoys/releases/tag/nightly-builds)，运行 `coppertoys upgrade --channel nightly`。",
+    "Stable、Main 和 Nightly 无需访问 GitHub REST API 即可检查更新。下载仍需联网。请参阅[通道选择与回滚说明](../GettingStarted.md#release-channels)。"
+  ]
+}

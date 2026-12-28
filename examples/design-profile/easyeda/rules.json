@@ -1,0 +1,136 @@
+{
+  "configuration": {
+    "config": {
+      "Spacing": {
+        "Safe Spacing": {
+          "safe": {
+            "isSetDefault": true,
+            "unit": "mil",
+            "form": {},
+            "status": 0,
+            "row": [
+              "Track",
+              "TH Pad",
+              "Via",
+              "SMD Pad",
+              "Copper/Plane Zone",
+              "Hole"
+            ],
+            "column": [
+              "Track",
+              "TH Pad",
+              "Via",
+              "SMD Pad",
+              "Copper/Plane Zone"
+            ],
+            "tables": {
+              "1": {
+                "status": 1,
+                "content": [
+                  [
+                    6
+                  ],
+                  [
+                    6,
+                    7
+                  ],
+                  [
+                    6,
+                    7,
+                    7
+                  ],
+                  [
+                    6,
+                    7,
+                    7,
+                    7
+                  ],
+                  [
+                    9,
+                    9,
+                    9,
+                    9,
+                    9
+                  ],
+                  [
+                    13,
+                    13,
+                    13,
+                    13,
+                    13
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      },
+      "Plane": {
+        "Copper Zone": {
+          "zone": {
+            "isSetDefault": true,
+            "unit": "mil",
+            "form": {
+              "singleLayerPadModel": {
+                "status": 1,
+                "data": {
+                  "1": {
+                    "connectMode": 0,
+                    "lineClearance": 7,
+                    "lineWidth": 6
+                  }
+                }
+              },
+              "multiLayerPadModel": {
+                "status": 1,
+                "data": {
+                  "1": {
+                    "connectMode": 1,
+                    "lineClearance": 8,
+                    "lineWidth": 8
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Physics": {
+        "Track": {
+          "t": {
+            "isSetDefault": true,
+            "unit": "mil",
+            "form": {
+              "status": 1,
+              "data": {
+                "1": {
+                  "minValue": 4,
+                  "defaultValue": 8,
+                  "maxValue": 100
+                }
+              }
+            }
+          }
+        },
+        "Via Size": {
+          "v": {
+            "isSetDefault": true,
+            "unit": "mil",
+            "form": {
+              "viaOuterdiameterMin": 16,
+              "viaInnerdiameterMin": 10,
+              "viaOuterdiameterDefault": 20,
+              "viaInnerdiameterDefault": 12,
+              "viaOuterdiameterMax": 80,
+              "viaInnerdiameterMax": 40
+            }
+          }
+        }
+      }
+    },
+    "name": "Synthetic example for review only"
+  },
+  "net": [],
+  "region": [],
+  "net_by_net": {}
+}

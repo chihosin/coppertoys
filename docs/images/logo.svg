@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 40 40" role="img">
+  <title>CopperToys</title>
+  <style>@media (prefers-color-scheme:dark) { .shadow {stroke:#77D7E7} }</style>
+  <g>
+    <path class="shadow" d="M9 1H35L38.5 4.5V17H34L27.5 23.5H35L38.5 27V38.5H12L1 27.5V9Z" fill="#032636" stroke="#032636" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M10 2.5H34.5V12H14L11.5 14.5V22.5L14 25H34.5V34.5H10L2.5 27V10Z" fill="#59D8EF"/>
+    <path d="M21 7H32L26 14.5H34L14 34.5L20 21H13Z" stroke="#032636" stroke-width="2.25" stroke-linejoin="round" fill="#FFCA55"/>
+  </g>
+</svg>

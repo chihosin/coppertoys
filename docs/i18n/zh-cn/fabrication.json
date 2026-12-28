@@ -1,0 +1,17 @@
+{
+  "sha256": "2a9d048747d94087cf9e7465232afc9ce8fda2edef0937f19652850d5104d1cb",
+  "blocks": [
+    "# 核对生产文件与装配信息",
+    "从已保存的 PCB 生成 Gerber 和钻孔文件，再用第二次计算的结果核对磁盘文件。最后结合装配清单和 3D 预览检查实装情况。",
+    "## 导出 Gerber 与钻孔文件",
+    "先[确认目标板和版本](project.md)。单板工程可直接在 Bash 中运行以下命令。多板工程请在两条 `ctc fab` 命令中都加上 `--board \"$BOARD\"`。输出目录应为工程外的新目录。",
+    "打开 `$OUT/films` 中以 `.fab-report.json` 结尾的报告。核对工程摘要、Board UUID、图层顺序、装配版本和诊断信息。加上 `--verify` 后，工具会根据相同的输入和选项重新计算，逐个比对文件，包括报告本身。",
+    "如果验证失败，保留原来的导出文件。先比对输入摘要和命令选项，再换一个新目录重新导出。",
+    "## 3D 预览",
+    "如果工程只有一块板，在同一终端中运行以下命令。",
+    "在支持 WebGL 2 的浏览器中打开生成的 HTML，旋转检查底层和安装孔。[Orbit](../Orbit.md#rotate-the-board) 没有器件模型，因此显示裸板。",
+    "查看装配板时，先按装配版本核对[物料清单和坐标表](../Assembly.md)。逐一检查已装器件的 [3D 模型来源](../SOLID.md#model-sources-and-assembly-plans)。缺少模型时，实际装配的器件可能不会出现在预览中。",
+    "## 交付之前",
+    "- 按设计孔位分别核对金属化孔与非金属化孔。\n- 确认[原生检查](inspection.md#native-operation-limits)针对的是准备下单的版本。\n- 对照[装配版本](../Assembly.md)核对实装和不贴装位号。批准投产前逐项核对[制造清单（英文）](https://github.com/chihosin/coppertoys/blob/main/docs/Fabrication.md)。"
+  ]
+}
