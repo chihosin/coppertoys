@@ -56,6 +56,11 @@ def _review(design, geometry, *, checks, profile, labels, rules):
             advisory.append("pad_notches")
         add("jogs", quality.routing_jogs(geometry), "avoidUnnecessaryBends")
         add("pad_entries", quality.pad_entries(geometry), "preferCenteredPadEntry")
+        add(
+            "pad_side_contacts",
+            quality.pad_side_contacts(geometry),
+            "preferCenteredPadEntry",
+        )
     if "copper" in requested:
         if geometry.evidence == "plan":
             missing.append("copper")

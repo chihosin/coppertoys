@@ -15,7 +15,7 @@ Use `review_plan(design)` from `coppertoys.review` on an in-memory Design, or `p
 
 | Question | SDK evidence |
 | --- | --- |
-| What deserves closer inspection? | `quality.routing_jogs`, `pad_entries` and `copper_notches` measure centerline shifts, land crossings and actual concave copper joins. The last also accepts a registered copper image with its physical layer. |
+| What deserves closer inspection? | `quality.routing_jogs`, `pad_entries` and `copper_notches` measure centerline shifts, land crossings and actual concave copper joins. The last also accepts a registered copper image with its physical layer. `pad_side_contacts` finds sustained stroke overlaps outside the centerline test. |
 | Is the drilled board connected? | The copper screen includes `CopperBoard.audit()`. Inspect its connectivity findings independently of native DRC. |
 | Does the pour do the intended work? | `quality.pour_connections` compares nearby plated lands to native settings. `track_coverage` identifies full same-net coverage on frozen copper. Check separate tracks, return paths and current requirements. Validate any alternative after repour. |
 | Is the engineering source editable? | `quality.silk_inventory` counts native board strings, visible attributes and graphics separately. Compare intended labels by layer, text and multiplicity. Verify printed appearance independently. |

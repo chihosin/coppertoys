@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("shapely")
 
-from coppertoys._routing_review import pad_entries, routing_jogs
+from coppertoys._routing_review import pad_entries, pad_side_contacts, routing_jogs
 from coppertoys.copper import CopperBoard, PlanGeometry, Trace, Via
 from coppertoys.design import Pad
 from shapely import Point, Polygon, box
@@ -123,6 +123,32 @@ def test_entry_split_at_edge_and_unrelated_contacts():
     unresolved = pad_entries(board(*path, pads=[replace(pad(), center=(5, 5))]))
     assert not unresolved["findings"]
     assert unresolved["unresolved"][0]["reason"] == "center outside land"
+
+
+def test_side_contact_survives_moving_the_axis_outside_the_land():
+    probe = pad()
+    trace = Trace("A", 1, 0.2, (0, 1.04), (2, 1.04), "branch")
+    for start, end in [(trace.a, trace.b), (trace.b, trace.a)]:
+        b = board(replace(trace, a=start, b=end), pads=[probe])
+        assert not pad_entries(b)["findings"]
+        (row,) = pad_side_contacts(b)["findings"]
+        assert row["axis_gap_mm"] == pytest.approx(0.04)
+        assert row["run_mm"] == pytest.approx(1)
+        assert row["overlap_area_mm2"] == pytest.approx(0.06)
+        assert row["pad"] == "R1.1" and row["primitive_ids"] == ["branch"]
+        assert not pad_side_contacts(b, min_run_widths=6)["findings"]
+        json.dumps(row, allow_nan=False)
+    for t in [
+        replace(trace, net="B"),
+        replace(trace, layer=2),
+        replace(trace, a=(0, 0.95), b=(2, 0.95)),
+        replace(trace, a=(1.05, 0), b=(2, 0)),
+        replace(trace, a=(0.9, 1.04)),
+        replace(trace, a=(0, 1.1), b=(2, 1.1)),
+    ]:
+        assert not pad_side_contacts(board(t, pads=[probe]))["findings"]
+    with pytest.raises(ValueError):
+        pad_side_contacts(board(), min_run_widths=-1)
 
 
 def test_arguments_are_checked():

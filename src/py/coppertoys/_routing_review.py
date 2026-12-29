@@ -90,7 +90,7 @@ def pad_entries(board, *, max_offset_fraction=0.25, max_deviation_deg=30.0):
     Offset is the perpendicular distance from the pad center to the crossing
     line, divided by half the projected land span transverse to that line.
     Deviation is measured from the local normal. Limits are review preferences,
-    not electrical constraints. Side contacts by stroke width alone are omitted.
+    not electrical constraints. Use pad_side_contacts for stroke-only overlaps.
     """
     if dimension(max_offset_fraction) > 1 or dimension(max_deviation_deg) > 90:
         raise ValueError("Expected offset fraction in [0, 1] and angle in [0, 90]")
@@ -149,6 +149,62 @@ def pad_entries(board, *, max_offset_fraction=0.25, max_deviation_deg=30.0):
         "coverage": {"segments": len(board.traces), "entries": entries},
         "max_offset_fraction": max_offset_fraction,
         "max_deviation_deg": max_deviation_deg,
+        "findings": findings,
+        "unresolved": unresolved,
+    }
+
+
+def pad_side_contacts(board, *, min_run_widths=1.0):
+    """Locate sustained same-net flank overlaps missed by centerline crossings.
+
+    Exclude round end caps and short clips near a turn. Measure each connected
+    overlap separately along one trace body, before drilling and zone union.
+    A contact can be intentional. This does not establish connectivity.
+    """
+    dimension(min_run_widths)
+    index, unresolved = _indices(board)
+    findings = []
+    for i, trace in enumerate(board.traces):
+        group = index.get((trace.net, trace.layer))
+        if not group:
+            continue
+        items, tree = group
+        axis = LineString([trace.a, trace.b])
+        radius = trace.width / 2
+        for j in sorted(tree.query(axis, predicate="dwithin", distance=radius)):
+            pad, land = items[j]
+            if land.relate_pattern(axis, "T********") or any(_crossings(axis, land)):
+                continue
+            body = axis.buffer(radius, cap_style="flat")
+            for patch in get_parts(body.intersection(land)):
+                if patch.area <= 0:
+                    continue
+                direction = (complex(*trace.b) - complex(*trace.a)) / axis.length
+                along = [
+                    (complex(x, y) / direction).real for x, y in get_coordinates(patch)
+                ]
+                run = max(along) - min(along)
+                if run + 1e-9 < trace.width * min_run_widths:
+                    continue
+                findings.append(
+                    {
+                        "kind": "pad_side_contact",
+                        "net": trace.net,
+                        "layer": trace.layer,
+                        "xy": patch.representative_point().coords[0],
+                        "primitive_ids": [trace.primitive_id or f"track:{i}"],
+                        "pad": pad.identity,
+                        "local_id": pad.local_id,
+                        "width_mm": trace.width,
+                        "axis_gap_mm": axis.distance(patch),
+                        "overlap_area_mm2": patch.area,
+                        "run_mm": run,
+                    }
+                )
+    return {
+        "evidence": board.evidence,
+        "coverage": {"segments": len(board.traces)},
+        "min_run_widths": min_run_widths,
         "findings": findings,
         "unresolved": unresolved,
     }

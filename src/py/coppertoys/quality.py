@@ -12,7 +12,7 @@ from ._notches import artwork_pad_notches, pad_notches
 from ._review_checks import pour_connections, silk_inventory
 from ._review_view import review_svg
 from ._routes import bypass_paths, emc_review, route_inventory
-from ._routing_review import pad_entries, routing_jogs
+from ._routing_review import pad_entries, pad_side_contacts, routing_jogs
 from .geometry import parallel_sections, track_details
 from .measurements import _require_physical, path_details
 
@@ -29,6 +29,7 @@ __all__ = [
     "pad_connections",
     "pad_entries",
     "pad_notches",
+    "pad_side_contacts",
     "pair_geometry",
     "placement_group",
     "pour_connections",
