@@ -1,6 +1,7 @@
-"""Read and review explicitly selected design profiles."""
+"""Create schematic starters and review explicitly selected profiles."""
 
 from .board import BoardExport, export_profile
+from .creation import SchematicStyle, init_profile, schematic_style
 from .document import Profile, load_profile
 from .intent import check_intent
 from .review import read_defaults, review_profile
@@ -8,12 +9,15 @@ from .review import read_defaults, review_profile
 __all__ = [
     "BoardExport",
     "Profile",
+    "SchematicStyle",
     "check_intent",
     "check_sheets",
     "export_profile",
+    "init_profile",
     "load_profile",
     "read_defaults",
     "review_profile",
+    "schematic_style",
 ]
 
 

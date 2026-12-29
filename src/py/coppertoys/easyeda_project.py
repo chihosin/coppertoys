@@ -216,36 +216,55 @@ class EasyEDAProject:
         directory: Path | str | None,
         *,
         project_path: Path | str | None = None,
+        design_profile: Path | str | None = None,
+        language: str | None = None,
     ) -> "EasyEDAProject":
         """Start a private folder project. write_project publishes to a new directory."""
         from .project_builder import create
 
         if not name:
             raise ValueError("project name must not be empty")
-        return create(cls, name, directory, project_path)
+        return create(cls, name, directory, project_path, design_profile, language)
 
     def add_schematic(
         self,
         *,
         sheet_name: str | None = None,
-        page_size: str = "A4",
-        revision: str = "",
-        company: str = "",
-        date: str = "",
+        page_size: str | None = None,
+        topic: str = "",
+        sections: list[tuple[str, str] | tuple[str, str, str]] | None = None,
+        revision: str | None = None,
+        company: str | None = None,
+        date: str | None = None,
+        drawn_by: str | None = None,
+        checked_by: str | None = None,
+        approved_by: str | None = None,
+        document_number: str | None = None,
+        editor: str | None = None,
         comments: list[str] | None = None,
     ) -> "EasyEDASchematic":
-        """Add a top-level page with a frame to a new project."""
+        """Add a styled top-level page. An explicit paper size wins over the profile."""
         from .project_builder import add_page
-        from .schematic_types import TitleBlock
 
-        title = TitleBlock(
+        overrides = {
+            "revision": revision,
+            "company": company,
+            "date": date,
+            "drawnBy": drawn_by,
+            "checkedBy": checked_by,
+            "approvedBy": approved_by,
+            "documentNumber": document_number,
+        }
+        return add_page(
+            self,
+            page_size,
             sheet_name or self.name,
-            date,
-            revision,
-            company,
+            topic,
+            sections or (),
             {i: v for i, v in enumerate(comments or (), 1) if v},
+            {k: v for k, v in overrides.items() if v is not None},
+            editor,
         )
-        return add_page(self, page_size, title)
 
     def add_pcb(self, *, page_size: str = "A4") -> "EasyEDAPcb":
         """Create the first PCB of a new project, with two physical copper layers."""

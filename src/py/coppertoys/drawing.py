@@ -14,12 +14,13 @@ from pathlib import Path
 from .drawing_assets import embedded_art
 from .easyeda_library import EasyEDAFootprint, EasyEDALibSymbol
 from .easyeda_schematic import EasyEDASchematic, EasyEDASchematicInstance, SchSymbol
-from .eprj3 import Document
+from .eprj3 import SDK_METADATA_KEY, Document
 from .fab import LAYERS, FabView
 from .fab.paths import bounds
 from .fab.svg import _num, write_svg_board
-from .schematic import TITLE_FIELDS, Page, _resolve_text
+from .schematic import TITLE_FIELDS, Page, SymbolKind, _resolve_text
 from .schematic_graph import _number, _xy, symbol_origin
+from .schematic_language import is_caution
 
 
 @dataclass
@@ -166,6 +167,8 @@ class _Plot:
         self.points = []
         self.labels = []
         self.styles = None
+        self.generated = False
+        self.grid = None
         self.pins = []
         self.components = []
         self.warnings = []
@@ -183,6 +186,9 @@ class _Plot:
             color = body.get("color")
             if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
                 ink = color
+        if self.generated and body.get("key") == "NET" and not body.get("color"):
+            ink = "#185E94"
+            body = body | {"fontWeight": True, "fontSize": body.get("fontSize") or 8}
         text = body.get("value") or ""
         if row.key[1] == "ATTR":
             key = body["key"]
@@ -213,7 +219,7 @@ class _Plot:
                 row.location(),
             )
         x, y = pose.point(*_xy(body))
-        scale = 1.3
+        scale = 0.91 if self.generated else 1.3
         if self.styles is not None and body.get("key") in ("Pin Number", "Pin Name"):
             # Pro 4.1.140 SVG measured 5.605 and 6.306 for native sizes 6.4 and 7.2.
             # Keep dense pin rows at that scale when reviewing nearby sheet text.
@@ -235,6 +241,8 @@ class _Plot:
             offset = (baseline + 1.2 * i) * size
             # A conservative crop box. Browser font metrics can vary.
             width = max(1, len(line)) * size
+            if self.generated:
+                width = sum(1 if ord(c) > 127 else 0.68 for c in line) * size
             left = {"start": 0, "middle": -0.5, "end": -1}[anchor] * width
             corners = [
                 _Pose(x, -y, angle).point(px, -py)
@@ -250,6 +258,8 @@ class _Plot:
                 + (' font-style="italic"' if body.get("italic") else "")
                 + (' text-decoration="underline"' if body.get("underline") else "")
             )
+            if self.generated:
+                style += ' xml:space="preserve"'
             self.elements.append(
                 f'<text transform="translate({_pair((x, y))}) rotate({_num(-angle)})" y="{_num(offset)}" font-size="{_num(size)}" text-anchor="{anchor}" stroke="white" stroke-width="0.8" paint-order="stroke" fill="{ink}"{style}>{escape(line)}</text>'
             )
@@ -417,6 +427,17 @@ class _Plot:
                 if r.get("strokeStyle") not in (None, "SOLID")
                 else ""
             )
+            if (
+                self.styles is not None
+                and (k == "POLY" or self.generated and k == "RECT")
+                and re.fullmatch("#[0-9a-fA-F]{6}", str(r.get("strokeColor")))
+            ):
+                dash += f' stroke="{r["strokeColor"]}"'
+            elif self.generated:
+                if owner is not None and owner.key[2] != "frame":
+                    dash += ' stroke="#dc2727"'
+                elif k == "LINE" and r.get("lineGroup"):
+                    dash += ' stroke="#178322"'
             self.elements.append(
                 f'<path d="{path}" fill="{fill}" stroke-width="{_num(width)}"{dash}/>'
             )
@@ -434,6 +455,15 @@ class _Plot:
                 box[i + 2] = extent
         svg = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{_pair(box)}" width="{_num(box[2] * 2)}" height="{_num(box[3] * 2)}" stroke="#171b20" fill="none" font-family="sans-serif" stroke-linejoin="round" stroke-linecap="round">',
+            *(
+                [
+                    f'<defs><pattern id="sheet-grid" width="{self.grid}" height="{self.grid}" patternUnits="userSpaceOnUse"><path d="M0 {self.grid}V0H{self.grid}" stroke="#e1e6e9" stroke-width="0.7"/></pattern></defs>',
+                    f'<rect x="{_num(box[0])}" y="{_num(box[1])}" width="{_num(box[2])}" height="{_num(box[3])}" fill="#fffcf8" stroke="none"/>',
+                    f'<rect x="{_num(box[0])}" y="{_num(box[1])}" width="{_num(box[2])}" height="{_num(box[3])}" fill="url(#sheet-grid)" stroke="none"/>',
+                ]
+                if self.grid
+                else []
+            ),
             *self.elements,
             "</svg>",
         ]
@@ -521,6 +551,102 @@ def _draw_symbol(symbol, part, project, *, include_properties=True, margin_ratio
     return result
 
 
+def _profile_frame(page):
+    """Recognize the title block by its saved fields, independent of editor IDs."""
+    frames = [c for c in page.components.values() if c.kind == SymbolKind.FRAME]
+    if len(frames) == 1 and {"Product", "Title", "Size"} <= frames[0].attrs.keys():
+        return frames[0]
+    return None
+
+
+def _generated_labels(project, page, *, net_labels=None, caution=None):
+    """Identify semantic labels from the saved frame and visible attributes."""
+    from .easyeda_schematic import component_fields
+
+    metadata = getattr(project, "manifest_data", {}).get(SDK_METADATA_KEY)
+    if not isinstance(metadata, dict):
+        metadata = {}
+    frame = _profile_frame(page)
+    if not frame and not isinstance(metadata.get("schematicStyle"), dict):
+        return
+    if net_labels is None:
+        layout = metadata.get("schematicLayout")
+        labels = layout.get("labels") if isinstance(layout, dict) else None
+        net = labels.get("net") if isinstance(labels, dict) else None
+        net_labels = isinstance(net, dict) and net.get("enabled") is True
+    if net_labels:
+        for row in page.document.of("ATTR"):
+            if row.body.get("key") == "NET" and row.body.get("valueVisible"):
+                yield row, "net", row.body.get("value")
+    for comp in page.components.values():
+        if comp is frame:
+            product = comp.attrs["Product"].body
+            for key, row in comp.attrs.items():
+                text = row.body.get("value")
+                if not row.body.get("valueVisible") or not text:
+                    continue
+                if (
+                    key == "Product"
+                    or key == "Title"
+                    and not product.get("valueVisible")
+                ):
+                    role = "product"
+                elif key == "Title":
+                    role = "sheetTitle"
+                elif key in (
+                    "Size",
+                    "Sheet",
+                    "Rev",
+                    "PageSeparator",
+                    "RevisionSeparator",
+                ):
+                    role = "folio"
+                elif key == "Comp":
+                    role = "brand"
+                elif key in {
+                    "SheetPath",
+                    "File",
+                    "DocumentNumber",
+                    "DrawnBy",
+                    "DrawnByEmpty",
+                    "CheckedBy",
+                    "ApprovedBy",
+                    "Software",
+                }:
+                    role = "note"
+                elif (
+                    key.endswith("Label") or key == "Topic" or key.startswith("Detail")
+                ):
+                    role = "detail"
+                elif key.startswith("Section"):
+                    role = "sectionTitle"
+                elif key == "Date" or key.startswith(("Comment", "Caption")):
+                    role = (
+                        "caution"
+                        if is_caution(text, caution or metadata.get("cautionPrefix"))
+                        else "note"
+                    )
+                else:
+                    continue
+                yield row, role, text
+        elif comp.kind == SymbolKind.PART and project is not None:
+            for key in ("Name", "Value"):
+                row = comp.attrs.get(key)
+                if row and row.body.get("valueVisible"):
+                    text = component_fields(project, comp).get(key)
+                    if text:
+                        yield row, "value", text
+
+
+def _component_pose(comp):
+    """Map symbol coordinates to the same page space as the plotted labels."""
+    body = comp.record.body
+    pose = _Pose(*_xy(body), _number(body["rotation"]), bool(body.get("isMirror")))
+    ox, oy = symbol_origin(comp.symbol)
+    x, y = pose.point(-ox, -oy)
+    return _Pose(x, -y, pose.rotation, pose.mirror)
+
+
 def draw_page(
     page: Page | EasyEDASchematic | EasyEDASchematicInstance,
     *,
@@ -556,18 +682,24 @@ def draw_page(
         plot = _Plot(project)
     else:
         raise TypeError("Expected a schematic page or instance")
-    plot.styles = styles
+    labels = list(_generated_labels(project, page))
+    plot.generated = bool(labels)
+    metadata = getattr(project, "manifest_data", {}).get(SDK_METADATA_KEY)
+    if plot.generated and isinstance(metadata, dict):
+        spacing = metadata.get("schematicGrid")
+        if type(spacing) in (float, int) and 0.1 <= spacing <= 100:
+            plot.grid = _num(2 * spacing)
+    plot.styles = {} if labels and styles is None else styles
     replacements = {
         (page.document.atoms[0].path, line): text
         for line, text in (texts or {}).items()
     }
+    for row, role, text in labels:
+        if role == "value":
+            replacements.setdefault((row.path, row.line), text)
     for key, comp in page.components.items():
-        body = comp.record.body
         start = len(plot.points)
-        pose = _Pose(*_xy(body), _number(body["rotation"]), bool(body.get("isMirror")))
-        ox, oy = symbol_origin(comp.symbol)
-        x, y = pose.point(-ox, -oy)
-        pose = _Pose(x, -y, pose.rotation, pose.mirror)
+        pose = _component_pose(comp)
         plot.draw(
             comp.symbol,
             pose,

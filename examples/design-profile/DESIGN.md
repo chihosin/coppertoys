@@ -39,10 +39,14 @@ components:
     textColor: "{colors.secondary}"
     backgroundColor: "{colors.paper}"
     typography: "{typography.regular}"
+  key-parameter:
+    textColor: "{colors.secondary}"
+    backgroundColor: "{colors.paper}"
+    typography: "{typography.emphasis}"
   caution:
     textColor: "{colors.warning}"
     backgroundColor: "{colors.paper}"
-    typography: "{typography.emphasis}"
+    typography: "{typography.regular}"
 ---
 
 # CopperToys hardware design
@@ -55,22 +59,28 @@ This controller board favors a continuous return path over a smaller outline. Th
 
 ### Profile files
 
-A reusable profile keeps this document and its four files together in Git. Each reference resolves relative to this document.
+A reusable profile keeps this document and its six files together in Git. Each reference resolves relative to this document.
 
 | File | What it defines |
 | --- | --- |
+| [`@brand.svg`](brand.svg) | Optional CopperToys mark at the right edge of the schematic footer |
 | [`@easyeda/schematic.json`](easyeda/schematic.json) | Sheet geometry, section numbers, and native text sizes |
+| [`@easyeda/schematic-layout.json`](easyeda/schematic-layout.json) | Frame, footer cells, section grid and native label placement |
 | [`@easyeda/pcb.json`](easyeda/pcb.json) | Layer roles, routing preferences, layout priorities, and silkscreen |
 | [`@easyeda/rules.json`](easyeda/rules.json) | Sample EasyEDA Pro rule definitions and assignments |
 | [`@easyeda/stackup.json`](easyeda/stackup.json) | Sample physical layer order and thicknesses in mil |
 
-These files are for review only. The rule and stackup samples show the structure of data read from EasyEDA Pro. Neither sample has passed a native import test.
+New schematic projects can use the sheet style and brand mark. The three board files are for review only. The rule and stackup samples show the structure of data read from EasyEDA Pro. Neither sample has passed a native import test.
+
+### Brand mark
+
+The example uses the print version of the horizontal CopperToys logo. Replace brand.svg with your own outlined artwork or change both paths in the table to a subfolder containing brand.svg. Remove the row to omit the mark. New sheets embed the artwork in the configured logo cell and reserve space for the credits.
 
 ## Colors
 
 Deep blue identifies the product and component designators. Teal marks sheet titles and functional sections. Blue-gray separates values and notes from designators. Brick red marks cautions.
 
-Every caution starts with `CAUTION` so the warning survives grayscale printing. Wires, junctions, and symbol pins keep their native appearance.
+Every caution starts with the selected language’s warning word (`CAUTION` in English) so the warning survives grayscale printing. Wires, junctions, and symbol pins keep their native appearance.
 
 ## Typography
 
@@ -80,15 +90,33 @@ The silkscreen uses JetBrains Mono Bold for the model, revision, and pin labels.
 
 ## Layout
 
+### Layout configuration
+
+The linked schematic-layout.json defines the frame and annotation placement. These notes describe the supplied preset. Project overrides take precedence. Layout settings describe the finished drawing and leave the choice of design tools and workflow open.
+
+Keep colors and weights in the tokens above. Use schematic.json for native font sizes, title block data, page margins, language and numbering. Use the layout file for line styles, header anchors, footer cells, logo dimensions, functional sections and label offsets. Keep identifiers and electrical names unchanged.
+
 ### Schematic sheets
 
-New A4 sheets have the long edge at the top. A style change preserves each sheet's size, identifier, and position in the document.
+The preset uses A4 landscape. A styling change preserves each existing sheet's size, identifier and position in the document.
 
-The header places the product and sheet title on the left. The revision, paper size, and page number sit on the right. A thin rule separates the header from the circuit.
+The default header puts the product and sheet title on the left, a short technical topic in the center and the revision, paper size and page count on the right. A deep blue rule separates it from the circuit. Cross-sheet notes sit above a compact title block with thin blue-gray rules.
+
+### Drawing identification
+
+The drawing identifies each sheet by its logical path and .esch2 basename. Never print an absolute workstation path. The default footer groups sheet identity and software versions, document details and drawing credits in separate columns. Short columns can share space. The optional logo occupies a full-height cell on the right. Offline creation records the generator alone unless the caller supplies an editor.
+
+Set project values in the titleBlock object in schematic.json. Each page may override them. The auto date records the local creation day. The revision identifies the design issue independently of the software version. Use a dash for an unidentified drafter. Show checking and approval credits only when supplied. A printed name does not certify a review.
+
+This example uses fictional credits and document number CT-SCH-001. Replace the sample names or clear the fields before using the profile for a real project.
+
+### Functional sections
+
+The default grid fits up to four optional functions in two columns. A teal heading, right-aligned key parameter and fine underline identify each group. The last group spans a partially filled row. The circuit determines which groups belong together and how much space each needs. Keep the drawing grid in the viewer, outside the circuit geometry.
 
 Section numbers continue across sheets in reading order. A section starts with a number and a function, such as `03 Input protection`. The key parameter for that section, `5 V`, aligns with the right edge. Whitespace separates adjacent circuits.
 
-A regulator and its feedback loop share one section. If the loop crosses a column boundary, the section spans both columns. Pin numbers and junctions stay clear of text.
+Keep related circuitry easy to trace, for example a regulator and its feedback loop. Pin numbers and junctions stay clear of text.
 
 ### Board layout
 
@@ -133,7 +161,7 @@ An unknown measurement leaves the comparison open. A fixed outline removes area 
 
 ## Voice & Content Strategy
 
-Sheet titles and engineering notes use Simplified Chinese. Part numbers, designators, and net names keep their original spelling. Each cross-sheet note names the destination sheet, designator, and pin.
+Use the user's requested drawing language for sheet titles, section headings, notes, warnings and captions. Keep the project's chosen language unless the user overrides it. For a new project without a language preference, follow the user's language. Fall back to English when no preference is available. CopperToys defaults and examples use English. Part numbers, designators, and net names keep their original spelling. Each cross-sheet note names the destination sheet, designator, and pin.
 
 A jumper note gives the factory setting and the effect of moving the jumper. A caution identifies the condition and its consequence.
 

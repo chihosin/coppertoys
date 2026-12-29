@@ -23,7 +23,7 @@ from zipfile import BadZipFile, ZipFile
 NAME = "coppertoys"
 REPO = "chihosin/coppertoys"
 WHEELS = {
-    NAME: "[design,solid,films,typeface]",
+    NAME: "[design,solid,films,typeface,profile]",
     "coppertoys-cruncher": "",
     "coppertoys-kitherm": "[solver]",
     "coppertoys-openems": "",

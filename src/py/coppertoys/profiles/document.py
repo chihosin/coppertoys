@@ -8,19 +8,26 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..drawing_assets import Brand, read_brand
+from ..schematic_language import captions
 from .references import Inputs
 
 ROLES = {
     "product",
     "sheetTitle",
+    "folio",
+    "detail",
+    "brand",
     "sectionTitle",
     "reference",
+    "net",
     "value",
     "note",
     "caution",
 }
 FORMATS = {
     "schematic": "schematic-style",
+    "schematic-layout": "schematic-layout",
     "pcb": "pcb-intent",
     "rules": "rules",
     "stackup": "stackup",
@@ -36,6 +43,7 @@ class Profile:
     digest: str
     text: str
     _json: str
+    brand: Brand | None = None
 
     @property
     def data(self):
@@ -159,8 +167,6 @@ def _parse(text):
 
 
 def _tokens(raw, warnings):
-    from webcolors import name_to_hex
-
     if raw.get("version", "alpha") != "alpha":
         raise ValueError("Unsupported DESIGN.md version")
     for key in ("name", "description"):
@@ -252,6 +258,8 @@ def _tokens(raw, warnings):
                         )
                     elif result not in ("transparent", "rebeccapurple"):
                         try:
+                            from webcolors import name_to_hex
+
                             name_to_hex(result)
                         except ValueError as exc:
                             raise ValueError(f"Invalid color at {path}") from exc
@@ -330,6 +338,23 @@ def _tokens(raw, warnings):
     return {k: resolve(k) if k in GROUPS else v for k, v in raw.items()}
 
 
+def validate_title_block(fields):
+    allowed = {
+        "revision",
+        "date",
+        "company",
+        "drawnBy",
+        "checkedBy",
+        "approvedBy",
+        "documentNumber",
+    }
+    if not isinstance(fields, dict) or fields.keys() - allowed:
+        raise ValueError("Unexpected titleBlock fields")
+    for key, value in fields.items():
+        if not isinstance(value, str) or (value and not value.isprintable()):
+            raise ValueError(f"Expected single-line text for titleBlock.{key}")
+
+
 def _eda(role, data, warnings):
     fmt = "easyeda." + FORMATS[role]
     tag = data.get("format")
@@ -338,7 +363,13 @@ def _eda(role, data, warnings):
             warnings.append(f"{role}: draft, review only")
         else:
             raise ValueError(f"Expected {fmt}.v1")
-    if role == "schematic":
+    if role == "schematic-layout":
+        from .layout import resolve_layout
+
+        resolve_layout(data)
+    elif role == "schematic":
+        captions(data.get("language", "en"), data.get("translations", {}))
+        validate_title_block(data.get("titleBlock", {}))
         page = data.get("newSheet", {})
         sections = data.get("sections", {})
         if not isinstance(page, dict) or not isinstance(sections, dict):
@@ -442,6 +473,7 @@ def load_profile(path):
         text = inputs.read(path.name).decode("utf-8-sig")
         raw, locations, refs = _parse(text)
         tokens = _tokens(raw, warnings)
+    brand = None
     for name, citations in refs.items():
         body = inputs.read(name)
         for line, fragment in citations:
@@ -462,6 +494,11 @@ def load_profile(path):
                     source,
                 ):
                     raise ValueError(f"Missing fragment {name}#{fragment}")
+        if Path(name).name.lower() == "brand.svg":
+            if brand or any(fragment for _, fragment in citations):
+                raise ValueError("Expected one complete brand.svg reference")
+            brand = read_brand(body)
+            sources["brand"] = {"file": name, "lines": [n for n, _ in citations]}
         role = Path(name).stem
         if role in FORMATS and name.endswith(".json"):
             if role in files:
@@ -487,4 +524,6 @@ def load_profile(path):
         "hashes": inputs.hashes,
         "warnings": sorted(warnings),
     }
-    return Profile(path, inputs.finish(), text, json.dumps(data, allow_nan=False))
+    return Profile(
+        path, inputs.finish(), text, json.dumps(data, allow_nan=False), brand
+    )

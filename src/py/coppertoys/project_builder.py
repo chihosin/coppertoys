@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import tempfile
 from pathlib import Path
 from time import time_ns
 from uuid import uuid4
 
 from .eprj3 import SDK_METADATA_KEY, compact
+from .schematic_language import page_number
 
 
 class Draft:
     """Lifetime shared by forks. Adding a member always creates a fresh snapshot."""
 
-    def __init__(self, destination):
+    def __init__(self, destination, design_profile, language, style=None):
+        self.language = language
         self.destination = destination
+        self.design_profile = design_profile
+        self.style = style
         self._directory = tempfile.TemporaryDirectory(prefix="coppertoys-project-")
         self.root = Path(self._directory.name).resolve()
 
@@ -43,7 +49,7 @@ def _name(value):
     return value
 
 
-def create(cls, name, directory, project_path):
+def create(cls, name, directory, project_path, design_profile, language):
     filename = _name(name) + ".eprj3"
     if project_path is not None:
         path = Path(project_path)
@@ -52,7 +58,7 @@ def create(cls, name, directory, project_path):
         ):
             raise ValueError("Expected an .eprj3 manifest inside the project directory")
         directory, filename = path.parent, _name(path.name)
-    draft = Draft(directory)
+    draft = Draft(directory, design_profile, language)
     board = _id()
     manifest = draft.root / filename
     profile = {
@@ -100,10 +106,41 @@ def _prepare(project):
     return design, project.to_json(), time_ns() // 1_000_000
 
 
+def _paginate(root, sheets, style):
+    """Number only the generated frame attributes in a new private generation."""
+    from .eprj3 import Stream
+    from .transaction import patch
+
+    policy = style.sections
+    counter = policy["start"]
+    for n, info in enumerate(sorted(sheets.values(), key=lambda row: row["zIndex"]), 1):
+        path = root / "sch" / "Schematic1" / (info["title"] + ".esch2")
+        stream = Stream.parse(path.read_bytes())
+        docs = stream.documents()
+        for header, body in docs[info["uuid"]]:
+            if header["type"] == "META":
+                body["zIndex"] = info["zIndex"]
+            if header["type"] != "ATTR" or body.get("parentId") != "frame":
+                continue
+            key = body["key"]
+            if key == "Sheet":
+                body["value"] = page_number(style.language, n, len(sheets))
+            elif key.startswith("Section"):
+                text = body["value"].split("   ", 1)[1]
+                body["value"] = (
+                    str(counter).zfill(policy["minimumDigits"]) + "   " + text
+                )
+                counter += 1
+        path.write_bytes(patch(stream, docs))
+
+
 def _extend(design, data, additions, *, removed=None, restored=None):
     """Validate a new generation before switching the builder and its root handles."""
     project = design.project
-    draft = Draft(project._draft.destination)
+    previous = project._draft
+    draft = Draft(
+        previous.destination, previous.design_profile, previous.language, previous.style
+    )
     path = draft.root / project.project_path.name
     path.write_bytes(manifest_bytes(data))
     for member, stream in project.source.streams.items():
@@ -117,6 +154,8 @@ def _extend(design, data, additions, *, removed=None, restored=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("x", encoding="utf-8") as out:
             out.write(text)
+    if removed or any(member.endswith(".esch2") for member in additions):
+        _paginate(draft.root, data["profile"]["sheets"], draft.style)
     candidate = type(project).from_file(path)
     new_design = type(design)(candidate)
     if new_design.top_schematic is not None:
@@ -186,25 +225,43 @@ def restore_page(design, page):
     profile["sheets"][page.uuid] = info
     member = page._document.atoms[0].path
     stream = page.design.project.source.streams[member]
-    from .transaction import patch
-
-    docs = stream.documents()
-    docs[page.uuid] = [
-        (
-            header,
-            {**body, "zIndex": info["zIndex"]} if header["type"] == "META" else body,
-        )
-        for header, body in docs[page.uuid]
-    ]
-    _extend(design, data, {member: patch(stream, docs).decode()}, restored=page)
+    _extend(design, data, {member: stream.encode().decode()}, restored=page)
     return page
 
 
-def add_page(project, page_size, title):
+def add_page(project, page_size, name, topic, sections, comments, overrides, editor):
+    from datetime import date
+
+    from ._version import __version__
+    from .profiles import schematic_style
+    from .profiles.document import validate_title_block
+    from .schematic_layout import frame_layout
+
     design, data, stamp = _prepare(project)
-    if page_size not in _SIZES or any(i > 9 for i in title.comments):
+    draft = project._draft
+    if draft.style is None:
+        workspace = Path(draft.destination).parent if draft.destination else Path.cwd()
+        draft.style = schematic_style(
+            workspace, profile=draft.design_profile, language=draft.language
+        )
+    style = draft.style
+    if page_size is None:
+        page_size = style.new_sheet["paper"]
+    if page_size not in _SIZES or any(i > 9 for i in comments):
         raise ValueError("Expected A0–A5 and at most nine comments")
-    name = _name(title.title)
+    data.setdefault(SDK_METADATA_KEY, {})["schematicStyle"] = style.roles
+    labels = style.labels
+    data[SDK_METADATA_KEY]["schematicLayout"] = style.layout
+    data[SDK_METADATA_KEY]["schematicLanguage"] = style.language
+    data[SDK_METADATA_KEY]["cautionPrefix"] = labels["caution"]
+    name = _name(name)
+    block = style.title_block | overrides
+    validate_title_block(block)
+    if block["date"] == "auto":
+        block["date"] = date.today().isoformat()
+    if editor is not None and (not isinstance(editor, str) or not editor.isprintable()):
+        raise ValueError("Expected a single-line editor name and version")
+    software = "   ·   ".join(filter(None, (editor, f"CopperToys {__version__}")))
     profile = data["profile"]
     additions = {}
     revision = {"source": "", "version": str(stamp), "updateTime": stamp}
@@ -242,26 +299,60 @@ def add_page(project, page_size, title):
     symbol, device = _id(), _id()
     part = f"Frame-{page_size}.1"
     common = {"groupId": "", "locked": False, "rotation": 0, "yAxisDirection": "up"}
+    width, height = (mm / 0.254 for mm in _SIZES[page_size])
+    grid = style.new_sheet["preferredGridMm"] / 0.254
+    data[SDK_METADATA_KEY]["schematicGrid"] = int(grid) if grid.is_integer() else grid
+
+    def snap(distance):
+        return math.ceil(distance / grid) * grid
+
+    # Keep the usable sheet in the positive, Y-up quadrant used by circuit specs.
+    top = -snap(-height)
     page += _record(
         "COMPONENT",
         "frame",
-        dict(common, partId=part, zIndex=0, x=0, y=0, isMirror=False, attrs={}),
+        dict(common, partId=part, zIndex=0, x=0, y=top, isMirror=False, attrs={}),
     )
-    fields = {
-        "Device": device,
-        "Symbol": symbol,
-        "Name": part,
-        "Designator": "",
-        "Title": name,
-        "Size": page_size,
-        "Date": title.date,
-        "Rev": title.rev,
-        "Comp": title.company,
-        **{f"Comment{i}": text for i, text in title.comments.items()},
-    }
-    width, height = (mm / 0.254 for mm in _SIZES[page_size])
-    for i, (key, value) in enumerate(fields.items(), 1):
-        visible = i >= 5 and bool(value)
+    if any(
+        not isinstance(pair, (list, tuple))
+        or len(pair) not in (2, 3)
+        or not all(
+            isinstance(field, str) and not set(field).intersection("\r\n")
+            for field in pair
+        )
+        or not pair[0].strip()
+        for pair in sections
+    ):
+        raise ValueError("Expected sections with a title, detail and optional note")
+    if not isinstance(topic, str) or set(topic).intersection("\r\n"):
+        raise ValueError("Expected a single-line sheet topic")
+
+    # Native sheet coordinates are Y-up. The frame symbol has its own local origin.
+    roles, brand = style.roles, style.brand
+    fields, rules, mark, border = frame_layout(
+        style,
+        width,
+        height,
+        project.name,
+        name,
+        f"/{profile['schematics'][root]['name']}/{name}",
+        block,
+        software,
+        topic,
+        page_size,
+        comments,
+        sections,
+    )
+    fields[:0] = [
+        (key, value, "note", 0, top, "LEFT_MIDDLE", False)
+        for key, value in (
+            ("Device", device),
+            ("Symbol", symbol),
+            ("Name", part),
+            ("Designator", ""),
+        )
+    ]
+    for i, (key, value, role, x, y, align, visible) in enumerate(fields, 1):
         page += _record(
             "ATTR",
             f"a{i}",
@@ -272,19 +363,17 @@ def add_page(project, page_size, title):
                 parentId="frame",
                 key=key,
                 value=value,
-                keyVisible=visible,
+                keyVisible=False,
                 valueVisible=visible,
-                x=width - 320,
-                y=-height + 45 + (i - 5) * 14,
-                color=None,
+                x=x,
+                y=y,
                 fillColor=None,
                 fontFamily=None,
-                fontSize=8,
                 strikeout=False,
                 underline=False,
                 italic=False,
-                fontWeight=False,
-                align="LEFT_MIDDLE",
+                align=align,
+                **roles[role],
             ),
         )
     page += _document(
@@ -313,19 +402,59 @@ def add_page(project, page_size, title):
             common,
             partId=part,
             zIndex=0,
-            dotX1=30,
-            dotY1=-30,
-            dotX2=width - 30,
-            dotY2=30 - height,
+            dotX1=0,
+            dotY1=0,
+            dotX2=width,
+            dotY2=-height,
             radiusX=0,
             radiusY=0,
-            strokeColor=None,
-            strokeWidth=1,
+            strokeColor=border[0],
+            strokeWidth=border[1],
             strokeStyle="SOLID",
             fillColor=None,
             fillStyle="NONE",
         ),
     )
+    for i, (key, x1, y1, x2, y2, color, weight) in enumerate(rules, 1):
+        page += _record(
+            "POLY",
+            key,
+            dict(
+                common,
+                partId=part,
+                zIndex=i,
+                points=[{"x": x1, "y": y1 - top}, {"x": x2, "y": y2 - top}],
+                closed=False,
+                strokeColor=color,
+                strokeWidth=weight,
+                strokeStyle="SOLID",
+                fillColor=None,
+                fillStyle="NONE",
+            ),
+        )
+    if mark:
+        mark_x, mark_y, mark_width, mark_height = mark
+        blob_id = hashlib.sha256(brand.content.encode()).hexdigest()
+        page += _record(
+            "OBJ",
+            "brand",
+            dict(
+                common,
+                partId=part,
+                zIndex=len(rules) + 1,
+                startX=mark_x,
+                startY=mark_y - top,
+                width=mark_width,
+                height=mark_height,
+                isMirror=False,
+                fileName="brand.svg",
+                content="blob:" + blob_id,
+            ),
+        )
+        page += _record("DOCHEAD", None, {"docType": "BLOB", "uuid": "BLOB"})
+        page += _record(
+            "BLOB", blob_id, {"filename": "brand.svg", "content": brand.content}
+        )
     additions[f"{folder}/{name}.esch2"] = page
     _extend(design, data, additions)
     return design._sheets[-1]

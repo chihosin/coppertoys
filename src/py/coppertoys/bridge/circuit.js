@@ -1,4 +1,4 @@
-// Each invocation is bound to a single headless EasyEDA project or a bare creation session.
+// Each invocation is bound to a single headless EasyEDA project.
 const args = __CLI__.args;
 const writes = {components: [], wires: [], imports: 0};
 let stage = "target";
@@ -200,7 +200,7 @@ async function selectDocument(project, uuid) {
 
 async function waitForSchematic(project, page) {
     await confirmActive(project, page);
-    const consistency = await eda.sch_Document.waitForAllDocsConsistent({timeoutMs: 5000});
+    const consistency = await eda.sch_Document.waitForAllDocsConsistent({timeoutMs: 30000});
     requireThat(consistency?.ok === true, "SCHEMATIC_NOT_READY",
         "The editor could not finish loading the source changes", consistency);
 }
@@ -410,6 +410,69 @@ async function placeSchematic(target, parts) {
     }
 }
 
+async function labelStyles(target, components, apply) {
+    const {project, page} = target.target;
+    const result = [];
+    const owners = [...components];
+    if (args.style.net) {
+        await confirmActive(project, page);
+        const wires = list(await eda.sch_PrimitiveWire.getAll(), "Cannot inspect net labels");
+        if (apply) requireThat(equal(wires.map(w => w.getState_PrimitiveId()).sort(),
+            writes.wires.map(w => w.primitive).sort()), "TARGET_MISMATCH", "Unexpected wire owners");
+        for (const wire of wires) {
+            owners.push({primitive: wire.getState_PrimitiveId(), ref: wire.getState_Net(), wire: true});
+        }
+    }
+    for (const {ref, primitive, wire} of owners) {
+        await confirmActive(project, page);
+        const attrs = list(await eda.sch_PrimitiveAttribute.getAll(primitive),
+            "Cannot inspect new labels for " + ref);
+        let found = false;
+        for (const attr of attrs) {
+            const key = attr.getState_Key();
+            // Pro exposes the saved NET attribute as Name on a wire.
+            const visibleKeys = wire ? ["Name", "NET"] : ["Designator", "Value", "Name"];
+            if (!attr.getState_ValueVisible() || !visibleKeys.includes(key)) continue;
+            const id = attr.getState_PrimitiveId();
+            requireThat(attr.getState_ParentPrimitiveId() === primitive && id
+                && (!wire || (!found && attr.getState_Value() === ref)),
+                "TARGET_MISMATCH", "Unexpected label owner or net for " + ref);
+            found = true;
+            const role = wire ? "net" : key === "Designator" ? "reference" : "value";
+            const {color, fontSize, fontWeight, alignMode, dx, dy} = args.style[role];
+            const fields = {color, fontSize, bold: fontWeight};
+            if (alignMode !== undefined) fields.alignMode = alignMode;
+            const moved = dx !== undefined || dy !== undefined;
+            if (moved && apply) {
+                fields.x = attr.getState_X() + (dx ?? 0);
+                fields.y = attr.getState_Y() + (dy ?? 0);
+                requireThat(Number.isFinite(fields.x) && Number.isFinite(fields.y),
+                    "SCHEMATIC_STYLE_MISMATCH", "Missing label position for " + ref);
+            }
+            let observed = attr;
+            if (apply) {
+                requireLocalMode();
+                await confirmActive(project, page);
+                observed = await eda.sch_PrimitiveAttribute.modify(id, fields);
+            }
+            requireThat(observed?.getState_PrimitiveId() === id && observed.getState_Key() === key
+                && observed.getState_ParentPrimitiveId() === primitive
+                && (!wire || observed.getState_Value() === ref)
+                && (alignMode === undefined || observed.getState_AlignMode() === alignMode)
+                && (!moved || !apply || (Math.abs(observed.getState_X() - fields.x) < 1e-6
+                    && Math.abs(observed.getState_Y() - fields.y) < 1e-6))
+                && observed.getState_FontSize() === fontSize && observed.getState_Bold() === fontWeight
+                && observed.getState_Color()?.toLowerCase() === color.toLowerCase(),
+            "SCHEMATIC_STYLE_MISMATCH", "Unexpected label style for " + ref + "." + key);
+            const readback = {ref, id, key, color, fontSize, fontWeight, alignMode};
+            if (moved) readback.position = [observed.getState_X(), observed.getState_Y()];
+            result.push(readback);
+        }
+        requireThat(!wire || found, "SCHEMATIC_STYLE_MISMATCH", "Missing net label on " + ref);
+    }
+    return result.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 async function readAfterWrite(target, parts) {
     let lastError;
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -522,15 +585,25 @@ try {
     const readOnly = args.operation === "verify" || args.operation === "check";
     if (!readOnly) requireLocalMode();
     if (args.operation === "create") {
-        requireThat(!(await eda.dmt_Project.getCurrentProjectInfo())?.uuid,
-            "TARGET_MISMATCH", "Project creation requires a bare desktop session");
-        const roots = list(await eda.sys_FileSystem.getProjectsPaths(), "Cannot read local project directories");
-        requireThat(roots.length > 0, "LOCAL_MODE_REQUIRED", "No local project directory is configured");
-        const project = await eda.dmt_Project.createProject(
-            args.name, args.name, undefined, undefined, undefined, undefined, "eprj3",
-        );
-        requireThat(project, "PROJECT_CREATE_FAILED", "Could not create local project " + args.name);
-        return {status: "created", project, roots};
+        const {project, board, schematic, page} = args.target;
+        await readyProject(project);
+        const roots = args.needRoot ? list(await eda.sys_FileSystem.getProjectsPaths(),
+            "Cannot read local project directories") : [];
+        const boards = list(await eda.dmt_Board.getAllBoardsInfo(), "Cannot enumerate Boards");
+        const sch = boards[0]?.schematic;
+        requireThat(boards.length === 1 && boards[0].uuid === args.boardId &&
+            boards[0].parentProjectUuid === project && boards[0].name === board && !boards[0].pcb &&
+            sch?.uuid === schematic && sch.page?.length === 1 && sch.page[0].uuid === page &&
+            (await eda.dmt_Schematic.getAllSchematicsInfo()).length === 1 &&
+            (await eda.dmt_Pcb.getAllPcbsInfo()).length === 0 &&
+            (await eda.dmt_Project.getCurrentProjectInfo())?.uuid === project,
+        "TARGET_MISMATCH", "Expected only the new styled schematic on its Board");
+        requireLocalMode();
+        const pcb = await eda.dmt_Pcb.createPcb(board);
+        requireThat(pcb, "PCB_CREATE_FAILED", "Cannot create the local PCB");
+        await selectTarget(project, {...args.target, pcb});
+        await waitForDisk(project);
+        return {status: "created", pcb, roots};
     }
 
     if (args.operation === "initialise") {
@@ -541,7 +614,7 @@ try {
         for (;;) {
             requireLocalMode();
             try {
-                const {target} = await selectTarget(args.project);
+                const {target} = await selectTarget(args.project, args.target);
                 await waitForDisk(args.project);
                 return {status: "created", project: args.project, target};
             } catch (error) {
@@ -569,7 +642,7 @@ try {
         requireThat(await eda.dmt_Board.createBoard(), "BOARD_CREATE_FAILED",
             "Could not create the linked Board, schematic and PCB");
         await waitForDisk(args.project);
-        const {target} = await selectTarget(args.project);
+        const {target} = await selectTarget(args.project, args.target);
         return {status: "created", project: args.project, target};
     }
 
@@ -590,6 +663,9 @@ try {
             checkProperties(part.ref, "library", part.property_overrides ?? {}, part.library.properties);
         }
     }
+    if (args.operation === "verify" && args.style && schematic.kind === "matched") {
+        schematic.labels = await labelStyles(target, schematic.components, false);
+    }
     stage = "pcb_preflight";
     await selectDocument(project, pcb);
     let board = await readPcb(target, schematic);
@@ -605,6 +681,10 @@ try {
             await placeSchematic(target, parts);
             await waitForDisk(project);
             schematic = await readAfterWrite(target, parts);
+            if (args.style) {
+                stage = "schematic_style";
+                schematic.labels = await labelStyles(target, writes.components, true);
+            }
             await confirmActive(project, page);
             requireThat(await eda.sch_Document.save(), "SCHEMATIC_SAVE_FAILED", "The schematic save failed");
             await waitForDisk(project);

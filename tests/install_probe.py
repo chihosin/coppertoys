@@ -131,11 +131,15 @@ def check_missing_extras(sdk, manifest):
         "coppertoys_cruncher",
     ):
         assert util.find_spec(module) is None, module
-    from coppertoys.profiles import load_profile
+    from coppertoys.profiles import init_profile, load_profile, schematic_style
 
     for module in ("yaml", "markdown_it", "webcolors"):
         assert util.find_spec(module) is None
     with TemporaryDirectory() as work:
+        assert schematic_style(work).roles["product"]["fontSize"] == 22
+        assert init_profile(Path(work) / "starter").is_file()
+        project = sdk.EasyEDAProject.create("Demo", Path(work) / "demo")
+        assert project.add_schematic().paper.size == "A4"
         path = Path(work) / "DESIGN.md"
         path.write_text("## Overview")
         try:

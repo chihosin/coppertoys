@@ -20,7 +20,7 @@ uv pip install --python env/bin/python --no-index "${sdk[0]}"
 env/bin/coppertoys --version
 env/bin/python -IB -c 'from coppertoys import skill_path; from pathlib import Path; assert Path(skill_path()).is_file()'
 uv pip install --python env/bin/python --constraint versions.txt \
-    "${sdk[0]}[design,solid,films,typeface]" "${workflow[0]}" "${thermal[0]}[solver]" "${em[0]}"
+    "${sdk[0]}[design,solid,films,typeface,profile]" "${workflow[0]}" "${thermal[0]}[solver]" "${em[0]}"
 uv pip check --python env/bin/python
 env/bin/ctc version
 env/bin/coppertoys-kitherm --help

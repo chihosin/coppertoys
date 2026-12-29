@@ -1,0 +1,59 @@
+{
+  "format": "easyeda.schematic-layout.v1",
+  "border": { "color": "sheetTitle", "width": 0.65 },
+  "header": {
+    "edge": "top",
+    "widthPercent": 100,
+    "align": "left",
+    "insetEm": 0.65,
+    "ruleGapEm": 1.1,
+    "productGapEm": 2,
+    "hidden": [],
+    "rule": { "color": "product", "width": 1.4 },
+    "fields": {
+      "product":           { "align": "left",   "offsetEm": 0 },
+      "title":             { "align": "left",   "offsetEm": 6.4 },
+      "topic":             { "align": "center", "offsetEm": 0 },
+      "revision":          { "align": "right",  "offsetEm": 13 },
+      "revisionSeparator": { "align": "right",  "offsetEm": 11 },
+      "size":              { "align": "right",  "offsetEm": 9 },
+      "pageSeparator":     { "align": "right",  "offsetEm": 7 },
+      "page":              { "align": "right",  "offsetEm": 0 }
+    }
+  },
+  "footer": {
+    "edge": "bottom",
+    "widthPercent": 100,
+    "align": "right",
+    "rule": { "color": "#8BA9B5", "width": 0.65 },
+    "paddingEm": 0.8,
+    "rowHeightEm": 1.7,
+    "compact": true,
+    "columns": [2, 1, 1, 0],
+    "rows": [
+      ["sheetPath", "documentNumber", "drawnBy",    "logo"],
+      ["file",      "date",           "checkedBy",  "logo"],
+      ["software",  "company",        "approvedBy", "logo"]
+    ],
+    "fieldAlign": {},
+    "logo": { "maxWidthMm": 44.45, "maxHeightMm": 10.16, "maxWidthPercent": 18, "paddingEm": 1.2 }
+  },
+  "sections": {
+    "columns": 2,
+    "maxRows": 2,
+    "spanLast": true,
+    "topGapEm": 1.8,
+    "ruleGapEm": 0.85,
+    "rule": { "color": "sectionTitle", "width": 1 },
+    "headingAlign": "left",
+    "detailAlign": "right",
+    "noteAlign": "left",
+    "noteLines": 2
+  },
+  "comments": { "align": "left", "lineHeightEm": 1.6 },
+  "labels": {
+    "reference": { "align": "native", "dxMm": 0, "dyMm": 0 },
+    "value":     { "align": "native", "dxMm": 0, "dyMm": 0 },
+    "net":       { "align": "native", "dxMm": 0, "dyMm": 0, "enabled": false }
+  }
+}

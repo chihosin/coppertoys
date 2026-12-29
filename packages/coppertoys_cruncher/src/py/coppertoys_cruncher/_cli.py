@@ -205,6 +205,8 @@ def main(argv=None):
 
             try:
                 result = dispatch(args, cli)
+            except ImportError as error:
+                return failure("MISSING_EXTRA", error)
             except EasyEDAError as error:
                 return failure(error.code, error)
             print(json.dumps(result, ensure_ascii=False, allow_nan=False))
@@ -222,9 +224,7 @@ def main(argv=None):
 
                 print(json.dumps(dispatch(args), ensure_ascii=False, allow_nan=False))
             except (ModuleNotFoundError, ImportError) as error:
-                return failure(
-                    "MISSING_EXTRA", f"Install coppertoys[solid]. {error}"
-                )
+                return failure("MISSING_EXTRA", f"Install coppertoys[solid]. {error}")
             except (GEOSException, ArithmeticError) as error:
                 return failure("INVALID_PROJECT", error)
             return 0

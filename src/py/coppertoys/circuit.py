@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ._desktop import EasyEDAError, object_value, string_value
+from ._desktop import EasyEDAError, string_value
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -146,7 +147,12 @@ def read_spec(path: str | Path) -> dict[str, Any]:
 
 
 def _invoke(client: Client, session: str, **arguments: Any) -> dict[str, Any]:
-    value = client._invoke(session, _SCRIPT, arguments)
+    options = (
+        {"timeout": 150}
+        if arguments["operation"] in ("build", "check", "verify")
+        else {}
+    )
+    value = client._invoke(session, _SCRIPT, arguments, **options)
     if value.get("status") == "failed":
         return value
     if value.get("status") not in {
@@ -206,72 +212,157 @@ def _closed_project(
         client.close_project(session)
 
 
-def create_circuit_project(client: Client, name: str) -> dict[str, Any]:
-    """Create a blank local EPRJ3 project and return its explicit Board/SCH/page/PCB target."""
+def create_circuit_project(
+    client: Client,
+    name: str,
+    *,
+    directory: Path | str | None = None,
+    design_profile: Path | str | None = None,
+    sheet_name: str = "P1",
+    language: str | None = None,
+    revision: str | None = None,
+    company: str | None = None,
+    date: str | None = None,
+    drawn_by: str | None = None,
+    checked_by: str | None = None,
+    approved_by: str | None = None,
+    document_number: str | None = None,
+    comments: list[str] | None = None,
+    topic: str = "",
+    sections: list[tuple[str, str] | tuple[str, str, str]] | None = None,
+) -> dict[str, Any]:
+    """Create a styled blank folder, then identify and reopen it in local Pro."""
+    from .easyeda_project import EasyEDAProject
+    from .eprj3 import Project, digest, inventory
+    from .transaction import publish_copy
+
     if not isinstance(name, str) or not _NAME.fullmatch(name):
         raise EasyEDAError(
             "INVALID_PROJECT_NAME",
             "Use a unique project name with letters, digits and hyphens.",
         )
-    connection = client._desktop.require_connection(allow_disconnected=True)
-    previous = client._sessions() if connection["connected"] else {}
-    opened = object_value(
-        client._desktop.call("open", "--headless", "true"), "new bare desktop session"
-    )
-    session = string_value(opened.get("sessionId"), "new bare desktop session ID")
-    current = client._sessions().get(session)
-    if (
-        session in previous
-        or not current
-        or current.get("origin") != "cli"
-        or not current.get("headless")
-        or current.get("renderId") != opened.get("renderId")
-        or current.get("path")
-    ):
-        raise EasyEDAError(
-            "INVALID_RESPONSE", "The desktop did not confirm a bare headless session."
-        )
-
     try:
-        created = _invoke(client, session, operation="create", name=name)
-    finally:
-        client._desktop.call(
-            "session", "close", "--session", session, "--destroy", "true"
+        draft = EasyEDAProject.create(
+            name,
+            Path(directory) / name if directory is not None else None,
+            design_profile=design_profile,
+            language=language,
         )
-    if created["status"] == "failed":
-        return created
-    roots = created.get("roots")
-    if not isinstance(roots, list) or not all(isinstance(root, str) for root in roots):
-        raise EasyEDAError(
-            "INVALID_RESPONSE", "The desktop did not report local project roots."
+        desktop = client._desktop if client is not None else None
+        editor = (
+            f"{desktop.product} {'.'.join(map(str, desktop.version_number))}"
+            if desktop
+            else None
         )
-    project = string_value(created.get("project"), "new local project UUID")
-    paths = [Path(root) / name / f"{name}.eprj3" for root in roots]
-    existing = {path.resolve() for path in paths if path.is_file()}
-    if len(existing) != 1:
-        raise EasyEDAError(
-            "PROJECT_PATH_UNCONFIRMED",
-            f"Native creation returned {project} for {name}.",
+        sheet = draft.add_schematic(
+            sheet_name=sheet_name,
+            topic=topic,
+            sections=sections,
+            revision=revision,
+            company=company,
+            date=date,
+            drawn_by=drawn_by,
+            checked_by=checked_by,
+            approved_by=approved_by,
+            document_number=document_number,
+            editor=editor,
+            comments=comments,
         )
-    (path,) = existing
-    with _closed_project(client, path) as session:
-        initialised = _invoke(
-            client,
-            session,
-            operation="initialise",
-            project=project,
-            autoBoard=client._desktop.version_number >= (4, 1, 128),
-        )
-    if initialised["status"] == "failed":
-        return {**initialised, "path": path.as_posix()}
-    with _closed_project(client, path) as session:
-        result = _invoke(
-            client,
-            session,
-            operation="target",
-            project=project,
-            target=initialised["target"],
-        )
+    except (ImportError, TypeError, ValueError) as exc:
+        raise EasyEDAError("INVALID_PROFILE", str(exc)) from exc
+    board = draft.source.board()
+    identity = {
+        "board": board.title,
+        "schematic": draft.source.profile["sheets"][sheet.uuid]["schematic_uuid"],
+        "page": sheet.uuid,
+    }
+    # Let Pro provision its own PCB on a fresh copy. Never rewrite a saved sheet
+    # or transplant the SDK's offline board defaults into a native workflow.
+    with tempfile.TemporaryDirectory(prefix="coppertoys-circuit-") as work:
+        scratch = draft.write_project(Path(work) / name).project_file
+        with _closed_project(client, scratch, require_half_offline=True) as session:
+            info = client.inspect_project(session)
+            if digest(inventory(scratch.parent)) != draft.digest:
+                raise EasyEDAError("TARGET_MISMATCH", "The staged schematic changed.")
+            created = _invoke(
+                client,
+                session,
+                operation="create",
+                boardId=board.uuid,
+                target=dict(identity, project=info["project"]["uuid"]),
+                needRoot=directory is None,
+            )
+        if created["status"] == "failed":
+            return created
+        if directory is None:
+            roots = created.get("roots")
+            if (
+                not isinstance(roots, list)
+                or not roots
+                or not all(
+                    isinstance(root, str) and Path(root).is_absolute() for root in roots
+                )
+            ):
+                raise EasyEDAError("INVALID_RESPONSE", "Missing local project folders.")
+            if any((Path(root) / name).exists() for root in roots):
+                raise EasyEDAError(
+                    "PROJECT_ALREADY_EXISTS", f"Choose an unused name for {name}."
+                )
+            directory = roots[0]
+        root = Path(directory).resolve(strict=True)
+        if any(any(parent.glob("*.eprj3")) for parent in (root, *root.parents)):
+            raise EasyEDAError(
+                "INVALID_PROJECT_PATH", "Choose a workspace outside a project."
+            )
+        identity["pcb"] = string_value(created.get("pcb"), "new PCB UUID")
+        try:
+            candidate = Project.read(scratch)
+            if candidate.board(board.uuid).pcb.uuid != identity["pcb"] or any(
+                candidate.files.get(k) != v
+                for k, v in draft.source.files.items()
+                if k != scratch.name
+            ):
+                raise EasyEDAError(
+                    "TARGET_MISMATCH", "Unexpected new PCB or changed schematic."
+                )
+            path = publish_copy(
+                scratch, root / name, candidate.digest, {}, Project.read
+            )
+        except (ValueError, KeyError) as exc:
+            raise EasyEDAError("PROJECT_CREATE_FAILED", str(exc)) from exc
+
+    # Pro binds the local project UUID to its final path.
+    target = None
+    for operation in ("initialise", "target"):
+        with _closed_project(client, path, require_half_offline=True) as session:
+            info = client.inspect_project(session)
+            expected = dict(identity, project=info["project"]["uuid"])
+            if (
+                (target and target != expected)
+                or len(info["boards"]) != 1
+                or info["boards"][0].get("uuid") != board.uuid
+            ):
+                raise EasyEDAError(
+                    "TARGET_MISMATCH", f"Unexpected project or Board at {path}."
+                )
+            target = expected
+            result = _invoke(
+                client,
+                session,
+                operation=operation,
+                project=target["project"],
+                target=target,
+                autoBoard=True,
+            )
+        if result["status"] == "failed":
+            return {**result, "path": path.as_posix()}
+        if (
+            result["target"] != target
+            or digest(inventory(path.parent)) != candidate.digest
+        ):
+            raise EasyEDAError(
+                "TARGET_MISMATCH", f"Unexpected project readback at {path}."
+            )
     return {**result, "path": path.as_posix()}
 
 
@@ -305,6 +396,47 @@ def check_circuit(
         }
 
 
+def _component_style(roles, layout=None):
+    from .profiles.layout import validate_labels
+
+    labels = None
+    keys = ["reference", "value"]
+    if layout is not None:
+        labels = layout.get("labels") if isinstance(layout, dict) else None
+        try:
+            validate_labels(labels)
+        except ValueError as exc:
+            raise EasyEDAError("INVALID_PROFILE", str(exc)) from exc
+        if labels["net"]["enabled"]:
+            keys.append("net")
+    result = {}
+    for key in keys:
+        item = roles.get(key) if isinstance(roles, dict) else None
+        if not (
+            isinstance(item, dict)
+            and type(item.get("fontWeight")) is bool
+            and type(item.get("fontSize")) is int
+            and 1 <= item["fontSize"] <= 255
+            and re.fullmatch("#[0-9a-fA-F]{6}", str(item.get("color")))
+        ):
+            raise EasyEDAError("INVALID_PROFILE", f"Invalid schematic role {key}")
+        result[key] = {k: item[k] for k in ("color", "fontSize", "fontWeight")}
+        if labels:
+            position = labels[key]
+            if position["align"] != "native":
+                # Pro serializes column-major alignment codes 1..9 as LEFT_TOP..RIGHT_BOTTOM.
+                x, y = position["align"].split("_")
+                result[key]["alignMode"] = (
+                    1
+                    + 3 * ("LEFT", "CENTER", "RIGHT").index(x)
+                    + ("TOP", "MIDDLE", "BOTTOM").index(y)
+                )
+            for axis in ("x", "y"):
+                if amount := position[f"d{axis}Mm"]:
+                    result[key]["d" + axis] = amount / 0.254
+    return result
+
+
 def build_circuit(
     client: Client, path: str | Path, *, target: dict[str, str], spec: dict[str, Any]
 ) -> dict[str, Any]:
@@ -312,18 +444,35 @@ def build_circuit(
     spec = _parsed_spec(spec)
     path = _circuit_path(path, target)
 
-    with _closed_project(client, path) as session:
-        applied = _invoke(client, session, operation="build", target=target, spec=spec)
+    from .eprj3 import SDK_METADATA_KEY, Project, digest, inventory
+
+    try:
+        baseline = Project.read(path)
+    except (TypeError, ValueError) as exc:
+        raise EasyEDAError("INVALID_PROJECT", str(exc)) from exc
+    metadata = baseline.manifest_data.get(SDK_METADATA_KEY, {})
+    style = metadata.get("schematicStyle") if isinstance(metadata, dict) else None
+    if style is not None:
+        style = _component_style(style, metadata.get("schematicLayout"))
+    with _closed_project(client, path, require_half_offline=True) as session:
+        if digest(inventory(path.parent)) != baseline.digest:
+            raise EasyEDAError(
+                "TARGET_MISMATCH", "The project changed before placement."
+            )
+        applied = _invoke(
+            client, session, operation="build", target=target, spec=spec, style=style
+        )
     if applied["status"] == "failed":
         return applied
 
     result = {**applied, "path": path.as_posix(), "writer_session": session}
     try:
-        with _closed_project(client, path) as reopened:
+        with _closed_project(client, path, require_half_offline=True) as reopened:
             verification = _invoke(
                 client,
                 reopened,
                 operation="verify",
+                style=style if applied["writes"]["components"] else None,
                 target=target,
                 spec=spec,
             )

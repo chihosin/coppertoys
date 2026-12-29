@@ -243,6 +243,13 @@ class TitleBlock:
     rev: str = ""
     company: str = ""
     comments: dict[int, str] = field(default_factory=dict)
+    drawn_by: str = ""
+    checked_by: str = ""
+    approved_by: str = ""
+    document_number: str = ""
+    sheet_path: str = ""
+    file_name: str = ""
+    software: str = ""
 
 
 @dataclass(frozen=True)

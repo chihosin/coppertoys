@@ -1161,6 +1161,13 @@ class _BoundSchematic(EasyEDASchematic, DesignDocument):
             fields.get("Rev") or fields.get("Revision") or "",
             fields.get("Comp") or fields.get("CompanyName") or "",
             {i: fields[f"Comment{i}"] for i in range(1, 10) if f"Comment{i}" in fields},
+            drawn_by=fields.get("DrawnBy") or "",
+            checked_by=fields.get("CheckedBy") or "",
+            approved_by=fields.get("ApprovedBy") or "",
+            document_number=fields.get("DocumentNumber") or "",
+            sheet_path=fields.get("SheetPath") or "",
+            file_name=fields.get("File") or "",
+            software=fields.get("Software") or "",
         )
 
     @title_block.setter

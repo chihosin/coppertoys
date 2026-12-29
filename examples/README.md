@@ -5,11 +5,28 @@
 | Example | What you need | Result |
 | --- | --- | --- |
 | [Orbit](../docs/Orbit.md) | Python SDK with the design extra | Draw a PCB and check its copper. Optionally export 3D and simulate heat |
+| [New schematic](#start-a-styled-schematic) | SDK and Cruncher | Start with the default style or edit a local profile |
 | [LED circuit](#check-the-led-circuit) | Base SDK | Check pin assignments before layout |
 | [Review a saved project](#inspect-a-saved-project) | A saved project and Cruncher | Inspect references, nets and drawings |
 | [Layout rules](#reuse-layout-rules-before-placement) | Project copies and Pro | Preview a rule transfer before placement |
 | [Mounting holes](#pair-a-mounting-hole) | A PCB-only mounting hole and its pinless library part | Preview a matching schematic symbol |
 | [Schematic to pad](#trace-schematic-terminals-to-board-pads) | A board with a linked schematic | Follow one named signal |
+
+## Start a styled schematic
+
+Create the first project directly with the built-in style. To customize the next project, initialize the two starter files and edit the colors in DESIGN.md or native sizes in easyeda/schematic.json. The second project picks up the local settings. Use the `profile` extra for this step.
+
+```sh
+WORKSPACE="$(mktemp -d)"
+ctc project create --name First --dir "$WORKSPACE"
+ctc profile init "$WORKSPACE"
+ctc profile lint "$WORKSPACE/DESIGN.md"
+ctc project create --name Second --dir "$WORKSPACE" --sheet-name Power --drawn-by "Example team" --document-number PWR-001
+```
+
+The example defaults to English. Its DESIGN.md links the [horizontal CopperToys mark](design-profile/brand.svg). Follow the [brand instructions](../docs/sdk/mac-project.md#brand-mark) to supply your own. Set `--language` at creation to match the user’s chosen language and supply titles and notes in that language. The starter reserves drawing credits without adding names. The [sample profile](design-profile/DESIGN.md) fills in fictional drawing, checking and approval credits to illustrate the complete footer. Edit the titleBlock values before using it outside the example.
+
+Both projects are offline candidates. See [Python creation and SVG preview](../docs/sdk/mac-project.md#new-schematic-styles) and the [schematic and board example](design-profile/DESIGN.md). The starter excludes the example's synthetic PCB settings.
 
 ## Inspect a project in one headless task
 
@@ -76,11 +93,13 @@ To create a checked copy, pass the same arguments plus `destination=Path("paired
 
 ## Review design profiles
 
-Use matching SDK and Cruncher wheels with the `profile` extra. From the repository root, try the [synthetic five-file draft](design-profile/DESIGN.md) without opening Pro.
+Use matching SDK and Cruncher wheels with the `profile` extra. From the repository root, try the [branded example profile](design-profile/DESIGN.md) without opening Pro.
 
 ```sh
 ctc profile lint examples/design-profile/DESIGN.md
 ```
+
+The [default layout](design-profile/easyeda/schematic-layout.json) uses an open two-column grid and a three-row footer. To try a different layout, copy the example to a fresh workspace. Replace only the copied easyeda/schematic-layout.json with the [left-logo variant](design-profile/variants/left-logo/schematic-layout.json). Keep the same link in DESIGN.md. Lint the copy and create a new project. The variant puts the logo on the left, uses two rows and five columns, reverses section heading and detail alignment and styles new wire labels. The software version stays in the saved title block. See [layout settings](../docs/sdk/mac-project.md#declarative-sheet-layout).
 
 [Export a board](export_profile.py) to a new directory and [compare its defaults and stack](review_profile.py) with a second closed board. [Compare measured layouts](compare_layout_intent.py) using project measurements. The [redraw preflight](redraw_profile.py) requires an existing verified PCB receipt and explicit component and wire groups. It can produce detached previews only.
 

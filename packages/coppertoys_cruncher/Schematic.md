@@ -4,7 +4,20 @@ The [Python workflow](README.md) provides these commands. The `design` command g
 
 ## Create a project
 
-Connect to a [HALF_OFFLINE workstation](Desktop.md) and choose an unused name for a blank project. Pro creates a Board, schematic, sheet and PCB and returns their identities.
+Create a styled blank project offline in an existing workspace. It uses the CopperToys schematic defaults unless the workspace contains DESIGN.md. Pass `--profile FILE` to choose a different profile. The optional initialization command creates DESIGN.md, easyeda/schematic.json and easyeda/schematic-layout.json without replacing existing files.
+
+```sh
+ctc profile init "$ROOT"
+ctc project create --name Controller --dir "$ROOT" --rev A --drawn-by "Example team" --document-number PWR-001 --sheet-name Power --topic DC --section Input J1 --section Output 3V3
+```
+
+Use `ctc profile init --language en` to save a drawing language. Pass `--language` to `ctc project create` or `coppertoys circuit create` to override it for a new project. Default captions are English. Supply titles and notes in the user's language. The SDK preserves input text and localizes the generated labels.
+
+Blank projects support `--drawn-by`, `--checked-by`, `--approved-by`, `--document-number`, `--date`, `--company` and `--rev` in both offline and native mode. Omitted fields inherit the [profile defaults](../../docs/sdk/mac-project.md#new-schematic-styles). The starter uses revision A and the creation date. Omit unconfirmed checking and approval credits. The footer shows the logical sheet path, source basename and software version automatically.
+
+The default layout accepts up to four `--section TITLE DETAIL` pairs to add numbered headings with right-aligned details. The [layout file](../../docs/sdk/mac-project.md#declarative-sheet-layout) controls the header, footer, section grid and native labels. The default uses two open columns and a full-width last section for an odd count. With no section titles, the circuit area stays blank.
+
+For a native project, connect to a [HALF_OFFLINE workstation](Desktop.md) and choose an unused name. The SDK supplies the same [schematic style](../../docs/sdk/mac-project.md#new-schematic-styles) and Pro supplies the linked PCB. Without `--dir`, the command checks the working directory for DESIGN.md and uses Pro's project root for output.
 
 ```sh
 ctc project create --name LedReview --client "$PRO"

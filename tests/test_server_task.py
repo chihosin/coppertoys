@@ -41,6 +41,10 @@ class Bridge:
 
     def run(self, args, *, env=None, cwd=None, **kwargs):
         _, command, *options = args
+        if command == "open" and options == ["--help"]:
+            return subprocess.CompletedProcess(args, 0, "--mode", "")
+        if command == "mode" and options == ["query", "--help"]:
+            return subprocess.CompletedProcess(args, 0, "--session", "")
         if command == "--help":
             return subprocess.CompletedProcess(args, 0, f"JLCEDA Pro {VERSION}", "")
         folder = Path(env["TMPDIR"]) if env is not None else None

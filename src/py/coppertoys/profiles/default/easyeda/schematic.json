@@ -1,0 +1,40 @@
+{
+  "format": "easyeda.schematic-style.v1",
+  "language": "en",
+  "newSheet": {
+    "paper": "A4",
+    "orientation": "landscape",
+    "contentMarginMm": 8,
+    "columnGapMm": 7.62,
+    "preferredGridMm": 1.27
+  },
+  "titleBlock": {
+    "revision": "A",
+    "date": "auto",
+    "company": "",
+    "drawnBy": "",
+    "checkedBy": "",
+    "approvedBy": "",
+    "documentNumber": ""
+  },
+  "sections": {
+    "scope": "document",
+    "start": 1,
+    "minimumDigits": 2,
+    "order": "rows-left-to-right"
+  },
+  "minimumNativeFontSize": 8,
+  "roles": {
+    "product":      { "component": "product",         "nativeFontSize": 22 },
+    "sheetTitle":   { "component": "sheet-title",     "nativeFontSize": 18 },
+    "sectionTitle": { "component": "section-heading", "nativeFontSize": 15 },
+    "reference":    { "component": "designator",      "nativeFontSize": 9 },
+    "net":          { "component": "annotation",     "nativeFontSize": 8 },
+    "value":        { "component": "value",           "nativeFontSize": 9 },
+    "folio":        { "component": "product",         "nativeFontSize": 12 },
+    "detail":       { "component": "key-parameter",   "nativeFontSize": 10 },
+    "brand":        { "component": "sheet-title",     "nativeFontSize": 10 },
+    "note":         { "component": "annotation",      "nativeFontSize": 11 },
+    "caution":      { "component": "caution",         "nativeFontSize": 11 }
+  }
+}

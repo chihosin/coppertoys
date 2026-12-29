@@ -1,0 +1,23 @@
+{
+  "format": "easyeda.schematic-layout.v1",
+  "footer": {
+    "columns": [0, 2, 1, 1, 1],
+    "rows": [
+      ["logo", "sheetPath", "documentNumber", "drawnBy",   "company"],
+      ["logo", "file",      "date",           "checkedBy", "approvedBy"]
+    ],
+    "compact": false,
+    "rowHeightEm": 2.5,
+    "fieldAlign": { "company": "center" },
+    "rule": { "color": "sheetTitle", "width": 0.85 }
+  },
+  "sections": {
+    "headingAlign": "right",
+    "detailAlign": "left",
+    "noteAlign": "right"
+  },
+  "labels": {
+    "net": { "enabled": true, "align": "CENTER_BOTTOM", "dxMm": 0.635 },
+    "value": { "dyMm": -1.27 }
+  }
+}

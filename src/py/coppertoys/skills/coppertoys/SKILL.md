@@ -33,6 +33,7 @@ When a missing capability, a confusing workflow or a reproducible error affects 
 
 | Task | First step |
 | --- | --- |
+| Start a new schematic or create DESIGN.md | Match the [schematic deliverables](references/design-profiles.md#start-a-new-schematic) to the user’s request and project profile. The bundled layout is a fallback. Choose the tools and sequence that fit the job. |
 | Review DESIGN.md, board rules, schematic styling or measured alternatives | Follow [design profiles](references/design-profiles.md). Use explicit local inputs, check omissions and keep native projects read-only. |
 | Inspect a circuit, design a PCB or compare options | Check actual part numbers, reference layouts and process constraints per [design evidence and selection](references/pcb-design.md). For review alone, measure the current state. For agreed blind trials, isolate completed controls first. |
 | Check manufacturing tolerances, solderability, probes or return paths | Use [final geometry](references/production.md#inspect-final-geometry) and [assembled access](references/quality.md#review-assembled-access). Keep project limits and known exceptions with the review. |

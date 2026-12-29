@@ -173,7 +173,7 @@ Use Python 3.12 and [uv](https://docs.astral.sh/uv/). Install the local SDK and 
 uv venv --python 3.12 .venv
 . .venv/bin/activate
 sdk=(./coppertoys-*.whl)
-uv pip install "${sdk[0]}[design,solid,films,typeface]" ./coppertoys_cruncher-*.whl
+uv pip install "${sdk[0]}[design,solid,films,typeface,profile]" ./coppertoys_cruncher-*.whl
 coppertoys --version
 ctc version
 ```

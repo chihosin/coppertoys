@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="456" height="60" viewBox="0 0 304 40" role="img">
+  <title>CopperToys</title>
+  <g>
+    <path d="M9 1H35L38.5 4.5V17H34L27.5 23.5H35L38.5 27V38.5H12L1 27.5V9Z" fill="#032636" stroke="#032636" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M10 2.5H34.5V12H14L11.5 14.5V22.5L14 25H34.5V34.5H10L2.5 27V10Z" fill="#59D8EF"/>
+    <path d="M21 7H32L26 14.5H34L14 34.5L20 21H13Z" stroke="#032636" stroke-width="2.25" stroke-linejoin="round" fill="#FFCA55"/>
+  </g>
+  <g transform="translate(51 3.65) scale(1.975) skewX(-6)">
+    <path d="M-1.25 2.5L2.5-1.25H11.5L13 .25L14.5-1.25H21L23 .75L23.75 0V-1.25H34L35.5 .25L36.25-.5V-1.25H46.5L48 .25L48.75-.5V-1.25H71.5L72.75 0L74-1.25H86.5L88 .25L89.5-1.25H96L98 .75L98.75 0V-1.25H111.5L113 .25L114.5-1.25H124L127.1 1.85V6.7L125.6 8.2L127.1 9.7V14.7L124.2 17.6H114.3L111.75 15.05L111.1 15.7V17.6H105.3L102.1 14.4L98.9 17.6H92.3L86.1 11.4V17.6H80.3L78.25 15.55L77 17.6H71.3L70.15 16.45L69 17.6H65.4L64.4 16.6L63.4 17.6H51.8L47.8 13.6H45.1V17.6H39.3L35.3 13.6H32.6V17.6H26.8L24.15 14.95L21.5 17.6H17.3L14.6 14.9V17.6H4.8L-1.25 11.55Z" fill="#032636" stroke="#032636" stroke-width=".7" stroke-linejoin="round"/>
+    <g fill="#E8F9FF" stroke="#E8F9FF" stroke-width=".28" stroke-linejoin="round" fill-rule="evenodd">
+      <path d="M0 3L3 0H11V3.7H4V10.3H11V14H3L0 11Z"/>
+      <path transform="translate(12.5)" d="M0 3L3 0H8L11 3V11L8 14H3L0 11ZM4 3.8V10.2H7V3.8Z"/>
+      <path transform="translate(25)" d="M0 0H8.5L11 2.5V7.5L8.5 10H4V14H0ZM4 3.5V6.5H7V3.5Z"/>
+      <path transform="translate(37.5)" d="M0 0H8.5L11 2.5V7.5L8.5 10H4V14H0ZM4 3.5V6.5H7V3.5Z"/>
+      <path transform="translate(50)" d="M0 0H11V3.5H4V5.5H10V8.5H4V10.5H11V14H0Z"/>
+      <path transform="translate(62.5)" d="M0 0H8.5L11 2.5V7L9 9L11.5 14H7L5 9.5H4V14H0ZM4 3.5V6H7V3.5Z"/>
+    </g>
+    <g fill="#59D8EF" stroke="#59D8EF" stroke-width=".28" stroke-linejoin="round" fill-rule="evenodd">
+      <path transform="translate(75)" d="M0 0H11V4H7.5V14H3.5V4H0Z"/>
+      <path transform="translate(87.5)" d="M0 3L3 0H8L11 3V11L8 14H3L0 11ZM4 3.8V10.2H7V3.8Z"/>
+      <path transform="translate(100)" d="M0 0H4V4L5.5 5.8L7 4V0H11V5L7.5 9V14H3.5V9L0 5Z"/>
+      <path transform="translate(112.5)" d="M0 3L3 0H11V3.5H4V5.3H8.5L11 7.8V11.5L8.5 14H0V10.5H7V8.7H2.5L0 6.2Z"/>
+    </g>
+  </g>
+</svg>

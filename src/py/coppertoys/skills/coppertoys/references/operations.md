@@ -107,6 +107,8 @@ To inspect actual artwork, install `coppertoys[films]` and add `--native-films` 
 
 ## Build a single-sheet circuit
 
+The [schematic profile](design-profiles.md#start-a-new-schematic) defines the appearance of new sheets. Use `--dir` for a workspace or omit it for the Pro project root and a profile in the working directory. Use `--profile` to select another DESIGN.md. The SDK makes the new sheet, Pro creates its linked PCB and the tool reopens the result. The initial build styles visible labels on newly placed components and optionally on their wires. A template or an already populated sheet keeps its existing styling.
+
 Run `coppertoys lib inspect --session "$SESSION" --lcsc C2286` when authorized to query component libraries. Verify device, symbol, footprint, pin numbers and polarity. Offline, rely on saved data only and identify unchecked items. This example includes a three-pin header, resistor and LED. Header pin 3 connects to the anode net.
 
 Use `coppertoys lib inspect --session "$SESSION" --lcsc C1525` to read the official device. Each match includes `properties`, `model_3d` and `missing_source`. Inspect the original manufacturer, supplier, parameters and model transform before choosing a revision.

@@ -69,7 +69,32 @@ def register(commands):
         "--directory",
         action=_Once,
         type=Path,
-        help="Existing parent directory for a template copy.",
+        help="Existing workspace for a new project or template copy.",
+    )
+    create.add_argument("--drawn-by", help="Drafter credited in the footer.")
+    create.add_argument("--checked-by", help="Recorded reviewer, if supplied.")
+    create.add_argument("--approved-by", help="Recorded approver, if supplied.")
+    create.add_argument("--document-number", help="Project drawing number.")
+    create.add_argument(
+        "--language",
+        help="Language tag for generated schematic captions. Defaults to the profile language.",
+    )
+    create.add_argument("--sheet-name", help="Sheet title and page name.")
+    create.add_argument(
+        "--topic", help="Short technical topic in the center of the header."
+    )
+    create.add_argument(
+        "--section",
+        action="append",
+        nargs=2,
+        metavar=("TITLE", "DETAIL"),
+        help="Add a numbered function and detail. The default layout accepts four sections.",
+    )
+    create.add_argument(
+        "--profile",
+        type=Path,
+        action=_Once,
+        help="Schematic DESIGN.md for a new blank project.",
     )
     create.add_argument("--digest", action=_Once, help="Template SHA-256.")
     create.add_argument("--text-var", action="append", default=[], metavar="KEY=VALUE")
@@ -276,6 +301,24 @@ def _create(args, cli):
         }.items()
         if v is not None
     }
+    has_credits = any(
+        v is not None
+        for v in (
+            args.drawn_by,
+            args.checked_by,
+            args.approved_by,
+            args.document_number,
+        )
+    )
+    if (
+        args.profile
+        or args.language
+        or args.sheet_name
+        or args.topic
+        or args.section
+        or has_credits
+    ) and (args.template or args.config or args.emit_config):
+        cli.error("Sheet layout options apply only to a new blank project")
     if args.emit_config or args.config:
         if args.client or fields or args.comment or args.text_var:
             cli.error("Config mode cannot combine --client or metadata flags")
@@ -296,9 +339,42 @@ def _create(args, cli):
         }
     name, values, titles = _metadata(cfg)
     if not args.template:
-        if not args.client or args.dir or args.digest or values or titles:
+        sheet_options = {
+            "sheet_name": args.sheet_name or "P1",
+            "topic": args.topic or "",
+            "sections": args.section,
+            "revision": args.rev,
+            "company": args.company,
+            "date": args.date,
+            "drawn_by": args.drawn_by,
+            "checked_by": args.checked_by,
+            "approved_by": args.approved_by,
+            "document_number": args.document_number,
+            "comments": args.comment,
+        }
+        if not args.client and args.dir and not args.digest:
+            from coppertoys import EasyEDAProject
+
+            project = EasyEDAProject.create(
+                name,
+                _external_dir(args.dir) / name,
+                design_profile=args.profile,
+                language=args.language,
+            )
+            project.add_schematic(**sheet_options)
+            project.add_pcb()
+            if values:
+                project.schematic.set_variables(values)
+            path = project.write_project().project_file
+            return {
+                "status": "created",
+                "path": str(path),
+                "project_sha256": Project.read(path).digest,
+                "native_reopen": False,
+            }
+        if not args.client or args.digest or values:
             cli.error(
-                "Blank creation requires --client. Directory and title fields require --template."
+                "Blank creation requires --dir or --client. Use --dir alone for text variables."
             )
         from coppertoys import Client, EasyEDAError
         from coppertoys.circuit import create_circuit_project
@@ -307,7 +383,14 @@ def _create(args, cli):
 
         client = Client(args.client)
         require_local(client)
-        result = create_circuit_project(client, name)
+        result = create_circuit_project(
+            client,
+            name,
+            directory=args.dir,
+            design_profile=args.profile,
+            language=args.language,
+            **sheet_options,
+        )
         if result["status"] != "target":
             raise EasyEDAError("PROJECT_CREATE_FAILED", str(result))
         return result

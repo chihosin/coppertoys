@@ -1,11 +1,21 @@
 {
-  "format": "easyeda.schematic-style.draft-1",
+  "format": "easyeda.schematic-style.v1",
+  "language": "en",
   "newSheet": {
     "paper": "A4",
     "orientation": "landscape",
     "contentMarginMm": 8,
-    "columnGapMm": 6,
+    "columnGapMm": 7.62,
     "preferredGridMm": 1.27
+  },
+  "titleBlock": {
+    "revision": "V1.0",
+    "date": "auto",
+    "company": "CopperToys Lab",
+    "drawnBy": "A. Chen",
+    "checkedBy": "B. Lin",
+    "approvedBy": "C. Wu",
+    "documentNumber": "CT-SCH-001"
   },
   "sections": {
     "scope": "document",
@@ -19,8 +29,12 @@
     "sheetTitle":   { "component": "sheet-title",     "nativeFontSize": 18 },
     "sectionTitle": { "component": "section-heading", "nativeFontSize": 15 },
     "reference":    { "component": "designator",      "nativeFontSize": 9 },
+    "net":          { "component": "annotation",     "nativeFontSize": 8 },
     "value":        { "component": "value",           "nativeFontSize": 9 },
-    "note":         { "component": "annotation",      "nativeFontSize": 10 },
-    "caution":      { "component": "caution",         "nativeFontSize": 10 }
+    "folio":        { "component": "product",         "nativeFontSize": 12 },
+    "detail":       { "component": "key-parameter",   "nativeFontSize": 10 },
+    "brand":        { "component": "sheet-title",     "nativeFontSize": 10 },
+    "note":         { "component": "annotation",      "nativeFontSize": 11 },
+    "caution":      { "component": "caution",         "nativeFontSize": 11 }
   }
 }

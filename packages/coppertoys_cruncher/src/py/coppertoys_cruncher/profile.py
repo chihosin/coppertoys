@@ -7,11 +7,12 @@ from pathlib import Path
 def register(commands):
     group = commands.add_parser(
         "profile",
-        help="Review explicitly selected design profiles.",
+        help="Create a schematic starter or review a local design profile.",
         allow_abbrev=False,
     )
     actions = group.add_subparsers(dest="operation", required=True)
     for name, description in {
+        "init": "Create DESIGN.md, easyeda/schematic.json and easyeda/schematic-layout.json without replacing files.",
         "lint": "Resolve one DESIGN.md and its local references.",
         "export": "Capture a board on a new HALF_OFFLINE copy. Preview by default.",
         "diff": "Compare a board bundle or DESIGN.md with a board copy.",
@@ -21,6 +22,12 @@ def register(commands):
             name, help=description, description=description, allow_abbrev=False
         )
         cmd.add_argument("--json", action="store_true", help="Print compact JSON.")
+        if name == "init":
+            cmd.add_argument(
+                "--language", help="Preferred schematic language tag. Defaults to en."
+            )
+            cmd.add_argument("directory", type=Path, nargs="?", default=Path("."))
+            continue
         if name != "export":
             cmd.add_argument("profile", type=Path)
         if name != "lint":
@@ -48,6 +55,9 @@ def register(commands):
 def _run(args):
     from coppertoys import profiles
 
+    if args.operation == "init":
+        path = profiles.init_profile(args.directory, language=args.language)
+        return {"status": "created", "output": str(path)}
     if args.operation == "lint":
         profile = profiles.load_profile(args.profile)
         data = profile.data
@@ -136,6 +146,7 @@ def dispatch(args):
     try:
         report = _run(args)
         code = {
+            "created": 0,
             "valid": 0,
             "compliant": 0,
             "complete": 0,

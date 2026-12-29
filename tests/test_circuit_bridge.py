@@ -45,7 +45,8 @@ if (scenario === "pin_crossing") {
 let active;
 let attempted = 0;
 const pcbWithExtraPart = scenario === "extra_part";
-const populated = ["stale_footprint", "model_lost", "wrong_value", "override"].includes(scenario);
+const styled = scenario.startsWith("style_");
+const populated = styled || ["stale_footprint", "model_lost", "wrong_value", "override"].includes(scenario);
 const properties = {Manufacturer: "Example", Value: "10nF", "3D Model": "native-model",
   "3D Model Title": "0402", "3D Model Transform": "39,19,0,0,0,0,0,0,0"};
 if (["override", "blank_override"].includes(scenario)) spec.components[0].property_overrides = {Value: "22nF"};
@@ -107,6 +108,23 @@ const eda = {
     return {uuid, pads};
   }},
   sch_Document: {waitForAllDocsConsistent: () => ({ok: true}), save: unexpectedWrite},
+  sch_PrimitiveAttribute: {
+    modify: unexpectedWrite,
+    getAll: ref => wires.some(w => w.id === ref) ? [{
+      getState_Key: () => "Name", getState_ValueVisible: () => true,
+      getState_PrimitiveId: () => ref + "-net", getState_ParentPrimitiveId: () => ref,
+      getState_Value: () => wires.find(w => w.id === ref).net,
+      getState_AlignMode: () => scenario === "style_net_wrong" ? 5 : 6,
+      getState_X: () => 100, getState_Y: () => 200, getState_FontSize: () => 8,
+      getState_Bold: () => false, getState_Color: () => "#486479",
+    }] : ["Designator", "Name", "Value"].map(key => ({
+      getState_Key: () => key, getState_PrimitiveId: () => ref + "-" + key,
+      getState_ParentPrimitiveId: () => scenario === "style_owner" ? "other" : ref,
+      getState_ValueVisible: () => key !== "Value", getState_FontSize: () => 9,
+      getState_Bold: () => key === "Designator",
+      getState_Color: () => key === "Name" ? "#486479" : scenario === "style_wrong" ? "#000000" : "#153c55",
+    })),
+  },
   sch_PrimitiveComponent: {getAll: () => populated ? spec.components.map(part => ({
     getState_ComponentType: () => "part", getState_PrimitiveId: () => part.ref,
     getState_Designator: () => part.ref,
@@ -172,6 +190,16 @@ const eda = {
 };
 const args = scenario === "inspect" ? {operation: "library", lcsc: spec.components[0].lcsc}
   : {operation: "build", target, spec};
+if (styled) {
+  if (scenario !== "style_existing") args.operation = "verify";
+  args.style = {
+    reference: {color: "#153C55", fontSize: 9, fontWeight: true},
+    value: {color: "#486479", fontSize: 9, fontWeight: false},
+  };
+  if (scenario.startsWith("style_net")) {
+    args.style.net = {color: "#486479", fontSize: 8, fontWeight: false, alignMode: 6, dx: 2.5};
+  }
+}
 call(eda, {args}).then(output => {
   console.log(JSON.stringify({output, attempted}));
 });
@@ -191,6 +219,9 @@ call(eda, {args}).then(output => {
         ("wrong_value", "PROPERTY_CONFLICT"),
         ("blank_override", "PROPERTY_CONFLICT"),
         ("model_lost", "PROPERTY_CONFLICT"),
+        ("style_wrong", "SCHEMATIC_STYLE_MISMATCH"),
+        ("style_owner", "TARGET_MISMATCH"),
+        ("style_net_wrong", "SCHEMATIC_STYLE_MISMATCH"),
     ],
 )
 def test_preflight_stops_before_any_native_write(scenario, error):
@@ -261,6 +292,29 @@ call(eda,{args:{project:"new",operation:"initialise",autoBoard:scenario!=="legac
 
 
 @pytest.mark.skipif(NODE is None, reason="Bridge unit tests require Node.js")
+def test_style_verification_reads_visible_labels_and_leaves_existing_builds_alone():
+    for scenario in ("style_existing", "style_reopened"):
+        result = json.loads(
+            subprocess.check_output(
+                [NODE, "-e", RUNNER, str(BRIDGE), str(FIXTURE), scenario], timeout=10
+            )
+        )
+        assert result["attempted"] == 0
+        output = result["output"]
+        schematic = output["observed"]["schematic"]
+        if scenario == "style_existing":
+            assert output["status"] == "already_matched"
+            assert "labels" not in schematic
+        else:
+            assert output["status"] == "verified"
+            assert {item["id"] for item in schematic["labels"]} == {
+                f"{ref}-{key}"
+                for ref in ("J1", "D1", "R1")
+                for key in ("Designator", "Name")
+            }
+
+
+@pytest.mark.skipif(NODE is None, reason="Bridge unit tests require Node.js")
 def test_exact_device_includes_official_properties_and_model():
     result = subprocess.run(
         [NODE, "-e", RUNNER, str(BRIDGE), str(FIXTURE), "inspect"],
@@ -296,3 +350,18 @@ def test_circuit_preserves_an_explicit_override_and_identifies_missing_source_da
     assert "Supplier" in observed["schematic"]["components"][0]["missing_source"]
     for side in ("schematic", "pcb"):
         assert observed[side]["components"][0]["properties"]["Value"] == "22nF"
+
+
+@pytest.mark.skipif(NODE is None, reason="Bridge unit tests require Node.js")
+def test_native_net_label_readback_has_position_and_alignment():
+    result = json.loads(
+        subprocess.check_output(
+            [NODE, "-e", RUNNER, str(BRIDGE), str(FIXTURE), "style_net"], timeout=10
+        )
+    )
+    assert result["attempted"] == 0
+    assert result["output"]["status"] == "verified"
+    labels = result["output"]["observed"]["schematic"]["labels"]
+    nets = [row for row in labels if row["id"].endswith("-net")]
+    assert {row["ref"] for row in nets} == {"LED_A", "GND", "VCC"}
+    assert all(row["position"] == [100, 200] and row["alignMode"] == 6 for row in nets)

@@ -42,6 +42,22 @@ def _attribute_id(document, owner, key):
     return hashlib.sha256(compact([document, owner, key]).encode()).hexdigest()[:16]
 
 
+def _frame_values(comp, values):
+    """Target the native spelling already present on each title frame."""
+    if comp.kind != SymbolKind.FRAME:
+        return values
+    result = dict(values)
+    for first, second in (("Rev", "Revision"), ("Comp", "CompanyName")):
+        if (first in comp.attrs) == (second in comp.attrs):
+            continue
+        existing, alias = (first, second) if first in comp.attrs else (second, first)
+        if alias in result:
+            if existing in result:
+                raise ValueError(f"Duplicate title field {existing}")
+            result[existing] = result.pop(alias)
+    return result
+
+
 class SchematicEdit:
     def __init__(self, schematic: Schematic, baseline: str):
         if baseline != schematic.project.digest:
@@ -115,7 +131,11 @@ class SchematicEdit:
         target = page.overlay or page.document
         candidate = copy(self)
         candidate._actions = self._actions.copy()
-        values, visible, delete = dict(values or {}), dict(visible or {}), set(delete)
+        values, visible, delete = (
+            _frame_values(comp, dict(values or {})),
+            dict(visible or {}),
+            set(delete),
+        )
         for key in set(values) | set(visible) | delete:
             prior = candidate._actions.pop((target.uuid, owner, key), None)
             if not prior or key in delete:
@@ -184,7 +204,8 @@ class SchematicEdit:
         for page, comp in targets:
             if comp.record.body.get("locked"):
                 raise ValueError(f"Locked component at {comp.record.location()}")
-            for key in sorted(fields):
+            updates = _frame_values(comp, values)
+            for key in sorted(set(updates) | set(visible) | delete):
                 row = comp.attrs.get(key)
                 if row and row.body.get("locked"):
                     raise ValueError(f"Locked property at {row.location()}")
@@ -193,11 +214,11 @@ class SchematicEdit:
                     raise ValueError(f"Stale {key} at {comp.record.location()}")
                 if key in delete and not row:
                     continue
-                if key not in values and not row:
+                if key not in updates and not row:
                     raise ValueError(f"Missing property {key}")
                 modified = {}
-                if key in values and (not row or old != values[key]):
-                    modified["value"] = values[key]
+                if key in updates and (not row or old != updates[key]):
+                    modified["value"] = updates[key]
                 if key in visible and (
                     not row or row.body.get("valueVisible") is not visible[key]
                 ):
