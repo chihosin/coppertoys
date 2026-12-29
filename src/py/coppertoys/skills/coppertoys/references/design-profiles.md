@@ -57,7 +57,7 @@ Use a code span such as `@easyeda/schematic.json`. Each basename identifies a si
 | rules.json | easyeda.rules.v1 | Portable definitions and explicit assignment coverage |
 | stackup.json | easyeda.stackup.v1 | Observed layer order and separate physical coverage |
 
-Use [PCB planning](layout-rules.md) for editable targets and [placement review](layout-rules.md#review-placement-before-routing) for component positions. A ranked candidate still needs a placement decision. The last two formats in the table are read-only captures. Choose one format per role. A native export preserves evidence and cannot become an editable target by changing its format string.
+Use [PCB planning](layout-rules.md) for editable targets and [placement review](placement-review.md) for component positions. A ranked candidate still needs a placement decision. The last two formats in the table are read-only captures. Choose one format per role. A native export preserves evidence and cannot become an editable target by changing its format string.
 
 ## Compare closed boards
 

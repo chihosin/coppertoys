@@ -14,6 +14,8 @@ def _skill_documents():
     root = entry.parent
     pending = [entry]
     documents = {}
+    fragments = []
+    direct = set()
     while pending:
         path = pending.pop()
         if path in documents:
@@ -21,9 +23,24 @@ def _skill_documents():
         assert path.is_relative_to(root) and path.is_file(), path
         body = path.read_text(encoding="utf-8")
         documents[path] = body
-        for link in re.findall(r"\]\(([^)#]+\.md)(?:#[^)]*)?\)", body):
-            if "://" not in link:
-                pending.append((path.parent / link).resolve())
+        for link in re.findall(r"\]\(([^)]+)\)", body):
+            if "://" in link:
+                continue
+            name, _, fragment = link.partition("#")
+            target = (path.parent / name).resolve() if name else path
+            if target.suffix == ".md":
+                pending.append(target)
+                if path == entry:
+                    direct.add(target)
+                if fragment:
+                    fragments.append((path, target, fragment))
+
+    for source, target, fragment in fragments:
+        headings = re.findall(r"^#+ (.+)$", documents[target], re.MULTILINE)
+        anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+        assert fragment in anchors, (source, target, fragment)
+    for name in ("placement", "placement-review", "planning"):
+        assert root / "references" / f"{name}.md" in direct
     assert root / "references/pcb-design.md" in documents
     assert set((root / "references").glob("*.md")) <= documents.keys()
     return documents

@@ -104,6 +104,7 @@ def check_data(sdk, package):
     assert skill == package / "skills/coppertoys/SKILL.md"
     assert skill.read_text().startswith("---\nname: coppertoys\n")
     for topic in (
+        "design-profiles",
         "external-routing",
         "layout-rules",
         "native-design",
@@ -111,6 +112,8 @@ def check_data(sdk, package):
         "operations",
         "parts",
         "pcb-design",
+        "placement",
+        "placement-review",
         "planning",
         "quality",
         "sdk",

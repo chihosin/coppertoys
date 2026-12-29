@@ -2,9 +2,9 @@
 
 Define the user's decision first. For review alone, measure the existing project and preserve placement. For revisions, record permitted changes and protected geometry before generating options per [native design and verification](native-design.md).
 
-For new or revised placements, [confirm the user's rules](layout-rules.md) before choosing positions. Include escape space, via access, ground returns, pour connections and power corridors in the feasibility review.
+For a [new or revised placement](placement.md), use the agreed rules before choosing positions. Include escape space, via access, ground returns, pour connections and power corridors in the feasibility review.
 
-[Show the placement before routing](layout-rules.md#review-placement-before-routing). Preserve the approved mechanical anchors and record any permitted adjustment radii.
+[Show the placement before routing](placement-review.md). Preserve the approved mechanical anchors and record any permitted adjustment radii.
 
 ## Establish verifiable evidence
 

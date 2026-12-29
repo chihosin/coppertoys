@@ -35,7 +35,8 @@ def check(channel, commit=None):
     state = cli("status")
     assert state["managed"] and state["channel"] == channel, state
     assert cli("skill", "status")["status"] == "linked"
-    assert (Path.home() / ".agents/skills/coppertoys/SKILL.md").is_file()
+    linked = Path.home() / ".agents/skills/coppertoys"
+    assert (linked / "SKILL.md").samefile(cli("skill", "path")["path"])
     info = json.loads(subprocess.check_output([executable("ctc"), "--build-info"]))
     assert info["channel"] == channel
     if commit:

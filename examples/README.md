@@ -113,6 +113,20 @@ ctc profile placement --path "$TARGET" --profile "$DRAFT/DESIGN.md" --facts "$PL
 
 Exit 4 means placement is pending. Show the user the unrouted board and wait for their decision. The rules review ID cannot approve the placement.
 
+### Check a synthetic placement
+
+In the [placement example](../src/py/coppertoys/skills/coppertoys/references/placement.md#local-placement-example), only E moves among A through F. Compare the full fitted set against the variant. If the proposed view shows E alone, correct the missing five references before requesting a decision.
+
+Use the [socket check](../src/py/coppertoys/skills/coppertoys/references/placement-review.md#synthetic-connector-example) on `placed.design`. Both cases have 0.20 mm between the two courtyards.
+
+| Plug span | Mark at A.1 | Findings |
+| --- | --- | --- |
+| 1.0 mm | P | No overlap with C in this projection. The mark matches the pin. |
+| 1.4 mm | N | The plug overlaps C's courtyard by 0.08 mm². The mark disagrees with net P. |
+| Unknown | P | Pin identity is correct. Insertion clearance remains unknown. |
+
+The placement task ends with the unrouted review. For an authorized continuation, [resume the reviewed geometry](../src/py/coppertoys/skills/coppertoys/references/placement-review.md#resume-a-reviewed-placement) before using the [routing example](../src/py/coppertoys/skills/coppertoys/references/planning.md#runnable-recipe).
+
 ## Review design profiles
 
 Use matching SDK and Cruncher wheels with the `profile` extra. From the repository root, try the [branded example profile](design-profile/DESIGN.md) without opening Pro.

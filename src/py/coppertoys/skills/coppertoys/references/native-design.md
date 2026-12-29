@@ -2,13 +2,13 @@
 
 Use this workflow on a local `HALF_OFFLINE` single-board folder copy. Placement and routing examples assume two layers. First confirm user goals, permitted reference materials and measurements per [design evidence](pcb-design.md). Independent design excludes third-party routers. For blind trials, agree on inputs, scoring and freeze conditions before starting. Open completed controls only after freezing results.
 
-Use [local planning recipes](planning.md) for constraint-based candidate generation. Derive each option from the same starting point and retain reference, primitive and net lists before and after edits.
+Choose [placement](placement.md) for component positions or [routing](planning.md) for authorized copper work. Derive each option from the same starting point and retain reference, primitive and net lists before and after edits.
 
 ## 1. Fix the baseline and edit scope
 
 Before planning a placement, [confirm the rule profile and verify any import](layout-rules.md). After import, set `MANIFEST` to the verified copy and record its new digest. Apply the same rules to every candidate in the comparison.
 
-Before committing to routes on a changed placement, [obtain placement acceptance](layout-rules.md#review-placement-before-routing) or follow the user's explicit delegation. Recheck placement against the reviewed limits after moving a part.
+Before routing a new or materially changed placement, [obtain placement acceptance](placement-review.md) or follow the user's explicit delegation. Recheck placement against the reviewed limits after moving a part.
 
 Use one Pro installation to verify version, session, Board, PCB and every schematic sheet. Keep the original directory unchanged with its digest. Read the manifest on a closed copy and query the specified net. Add `--board "$BOARD_UUID"` for multiboard queries. Write examples require exactly one board and one PCB.
 
@@ -54,7 +54,7 @@ def place_from_anchor(pcb, ref, pin, target_mm, angle, movable):
     return design, design.pad(ref, pin).center
 ```
 
-Sketch critical loops from actual pins. Cover approved relative positions, orientations and branch shapes first. Trial-route critical paths with real pads and available layers. Check opposite-side components, vias and traces cutting reference planes. Record placements, offsets, nearest distances and failure coordinates each round. Measure footprint origins, pad centers and physical boundaries separately. Verify orientation against mechanical data, both board views and silkscreen. Confirm all users before editing shared footprints.
+Sketch critical loops from actual pins. Cover approved relative positions, orientations and branch shapes first. Estimate space using real pads and available layers. A routing hold excludes trial routes. Check opposite-side components, vias and traces cutting reference planes. Record placements, offsets, nearest distances and failure coordinates each round. Measure footprint origins, pad centers and physical boundaries separately. Verify orientation against mechanical data, both board views and silkscreen. Confirm all users before editing shared footprints.
 
 ## 3. Remove traces, move and reconnect
 
@@ -139,7 +139,7 @@ def inspect_path(board, start, end, via_mm, reference, reserve_mm, select):
 
 ## 6. Verify native artwork and independent output separately
 
-Follow the [main guide](../SKILL.md) to run `native-check` and `native-films` on the selected repoured revision. Use `native-check/2` for inspection records and `native-films/2` for artwork records. Inspection status may be `passed` or `warnings`. The latter requires per-sheet review. Recapture evidence after any input change.
+Follow the [verification procedure](operations.md#verify-on-a-copy) to run `native-check` and `native-films` on the selected repoured revision. Use `native-check/2` for inspection records and `native-films/2` for artwork records. Inspection status may be `passed` or `warnings`. The latter requires per-sheet review. Recapture evidence after any input change.
 
 On `SCHEMATIC_CONSISTENCY_TIMEOUT` or `SCHEMATIC_CONSISTENCY_UNAVAILABLE`, stop before export. Record the page and wait data from `error.diagnostics` or `EasyEDAError.diagnostics`. Neither case establishes a netlist difference. Inspect `report.consistency` in a fresh receipt for each page's successful wait.
 

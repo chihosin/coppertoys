@@ -15,6 +15,8 @@ Record independent expectations before reading tool output. Repeated regressions
 
 See [project operations](../../packages/coppertoys_cruncher/Desktop.md), [manufacturing readback](../../docs/Fabrication.md) and the [bundled guide](../../src/py/coppertoys/skills/coppertoys/SKILL.md) for tool usage.
 
+For agent behavior and placement decisions, see [Skill acceptance](SKILL_ACCEPTANCE.md). Keep candidate review separate from native delivery checks.
+
 ## Headless task cleanup
 
 - Record the pre-existing bridge socket and peer PID on macOS. Run a scoped inspection on a fresh copy, then repeat with cancellation. Verify the same service survives even when there were no other sessions. Check unrelated session identities and the source digest again.

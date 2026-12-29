@@ -2,6 +2,8 @@
 
 Probe or run Freerouting only when the user explicitly selects an external engine. For native projects, follow [native design and verification](native-design.md). For review only, skip to "Check an existing job" without starting the engine.
 
+A solver preview is routing. For a new or changed layout, [check the placement decision](placement-review.md#resume-a-reviewed-placement) and routing scope before any setup that changes copper or starts a solver. A request to wait includes `--preview`.
+
 ## Prepare isolated inputs
 
 Follow [project operations](operations.md) to confirm local `HALF_OFFLINE` mode, project identity, Board name and PCB UUID. Use only closed independent copies. Close only windows you opened. In these commands `JOB`, `SETUP` and `DELIVERY` are separate fresh directories outside the project.

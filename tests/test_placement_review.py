@@ -100,6 +100,40 @@ def test_changes_reopen_only_placement(candidate, tmp_path):
     assert profiles.review_placement(path, facts, profile=doc)["status"] == "pending"
 
 
+def test_resume_uses_fresh_facts_and_keeps_the_approved_baseline(candidate, tmp_path):
+    path, profile, facts = candidate
+    review = profiles.review_placement(path, facts, profile=profile)
+    accepted = profiles.review_placement(
+        path,
+        facts,
+        profile=profile,
+        approved=review["review_id"],
+        destination=tmp_path / "accepted",
+    )
+    doc = accepted["output"]
+    saved = profiles.load_profile(doc)
+    snapshot = tmp_path / "placement.json"
+
+    def check():
+        snapshot.write_text(json.dumps(facts))
+        return profiles.review_placement(path, snapshot, profile=doc)
+
+    facts["parts"]["R1"][0] += 0.25
+    within = check()
+    assert within["review_id"] != within["decision_id"] == review["review_id"]
+    assert not within["requiresPlacementReview"] and not within["issues"]
+
+    facts["parts"]["R1"][0] += 0.01
+    beyond = check()
+    assert beyond["requiresPlacementReview"] and "R1" in beyond["issues"][0]
+    assert profiles.plan_pcb(path, profile=doc)["status"] == "confirmed"
+
+    (path.parent / "changed.txt").write_text("new revision")
+    with pytest.raises(ValueError, match="Stale placement target"):
+        check()
+    saved.verify()
+
+
 def test_invalid_placements_and_publication(candidate, tmp_path):
     path, _, facts = candidate
     bad = tmp_path / "bad"

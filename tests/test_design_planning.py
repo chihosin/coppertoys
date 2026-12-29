@@ -358,20 +358,99 @@ def test_prohibition_codes_do_not_silently_disappear():
         p.route(d, "A.1", "B.1", **GRID)
 
 
-def test_installed_skill_recipe_runs_on_a_fresh_plan(tmp_path):
+def _recipe(tmp_path, topic):
+    import re
     import runpy
 
     from coppertoys import skill_path
 
-    page = (skill_path().parent / "references" / "planning.md").read_text()
-    code = page.split("```python\n", 1)[1].split("```", 1)[0]
-    script = tmp_path / "recipe.py"
-    script.write_text(code)
-    namespace = runpy.run_path(str(script))
+    page = (skill_path().parent / "references" / f"{topic}.md").read_text()
+    blocks = re.findall(r"```python\n(.*?)\n```", page, re.DOTALL)
+    script = tmp_path / f"{topic}.py"
+    script.write_text("\n".join(blocks))
+    return runpy.run_path(str(script))
+
+
+def test_placement_recipe_stops_before_copper(tmp_path, monkeypatch):
+    def premature(*args, **kwargs):
+        pytest.fail("Placement attempted a routing operation")
+
+    source = board(back=True)
+    source.trace("P", 1, 0.2, [(2, 4), (3, 4)])
+    before = deepcopy(source.docs)
+    for name in ("differential_route", "route", "stitch_return", "power_pour"):
+        monkeypatch.setattr(p, name, premature)
+    for name in ("trace", "via", "pour"):
+        monkeypatch.setattr(Design, name, premature)
+
+    recipe = _recipe(tmp_path, "placement")
+    placed = recipe["place"](source)
+    candidate = placed.design
+    assert set(placed.poses) == {"E"}
+    assert candidate.pose("E") == pytest.approx((3.5, 9, 0))
+    for ref in "ABCDF":
+        assert candidate.pose(ref) == source.pose(ref)
+    assert source.docs == before and candidate.nets == source.nets
+    geometry = CopperBoard.plan_geometry(candidate)
+    assert geometry.traces == CopperBoard.plan_geometry(source).traces
+    assert not geometry.vias
+    assert not any(h["type"] in {"POUR", "POURED"} for h, _ in candidate.doc)
+
+    fitted = recipe["fitted_poses"]
+    poses = fitted(candidate, "ABCDEF")
+    assert set(poses) == set("ABCDEF")
+    assert poses["B"] == [*candidate.pose("B"), "bottom"]
+    assert poses["E"] == [*candidate.pose("E"), "top"]
+    assert set(fitted(candidate, "ABCDE", omitted=["F"])) == set("ABCDE")
+    for inventory in (placed.poses, "ABCDE", "ABCDEFG"):
+        with pytest.raises(ValueError, match="Reconcile"):
+            fitted(candidate, inventory)
+    with pytest.raises(ValueError, match="Reconcile"):
+        fitted(candidate, "ABCDEF", omitted=["F"])
+
+
+def test_review_recipe_identifies_missing_and_misleading_evidence(tmp_path):
+    design = _recipe(tmp_path, "placement")["place"](board()).design
+    before = deepcopy(design.docs)
+    review = _recipe(tmp_path, "placement-review")["review_socket"]
+    assert review(design, 1.0, "P") == ([], 0, True)
+    assert review(design, 1.4, "N") == ([], pytest.approx(0.08), False)
+    assert review(design, None, "P") == ([], None, True)
+    assert design.docs == before
+
+
+def test_installed_skill_recipe_runs_on_a_fresh_plan(tmp_path, monkeypatch):
     original = board()
-    zone = namespace["compare"](original)
+    before = deepcopy(original.docs)
+    placed = _recipe(tmp_path, "placement")["place"](original)
+    reviewed = deepcopy(placed.design.docs)
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("Routing discarded the reviewed poses")
+
+    monkeypatch.setattr(p, "optimize_placement", unexpected_search)
+    route = _recipe(tmp_path, "planning")["route_reviewed"]
+    zone = route(placed.design)
+    assert original.docs == before and placed.design.docs == reviewed
+    assert all(zone.design.pose(r) == placed.design.pose(r) for r in original.parts)
     plan = CopperBoard.plan_geometry(zone.design)
     assert len(plan.vias) == 1 and {t.net for t in plan.traces} == {"G", "P", "N"}
+    (via,) = plan.vias
+    assert via.net == "G"
+    assert (*via.at, via.diameter, via.drill) == pytest.approx((3.5, 8.4, 0.5, 0.25))
+    expected = {
+        "P": [((2, 4), (3, 4)), ((3, 4), (9, 4)), ((9, 4), (10.17, 4))],
+        "N": [((2, 5), (3, 5)), ((3, 5), (9, 5)), ((9, 5), (10, 5))],
+        "G": [((3.5, 9), (11, 9)), ((3.5, 9), (3.5, 8.4))],
+    }
+    for net, segments in expected.items():
+        lines = [t for t in plan.traces if t.net == net]
+        assert all(t.layer == 1 and t.width == pytest.approx(0.2) for t in lines)
+        actual = sorted(sorted((t.a, t.b)) for t in lines)
+        wanted = sorted(sorted(segment) for segment in segments)
+        for (start, end), (a, b) in zip(actual, wanted, strict=True):
+            assert (*start, *end) == pytest.approx((*a, *b))
+    assert sum(h["type"] == "POUR" for h, _ in zone.design.doc) == 1
     assert zone.design.needs_repour and not original.needs_repour
 
 
