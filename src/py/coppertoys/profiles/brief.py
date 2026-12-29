@@ -36,6 +36,7 @@ def with_brief(text, report):
             f"**{report['status'].capitalize()}** · {report['readback']} review `{report['review_id'][:12]}`. "
             "Refresh with `ctc profile plan` after edits. This snapshot records design intent only."
         ),
+        "Review the unrouted placement separately with `ctc profile placement`. Rule confirmation never approves a placement.",
         "",
         (
             f"{_cell(s['manufacturer'])} · {_cell(s['service'])} · {len(s['copperOz'])} layers · "

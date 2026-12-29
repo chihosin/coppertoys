@@ -130,8 +130,7 @@ def _proposal(selected, layers, priority, saved, populated, hints):
     return docs
 
 
-def _publish(selected, report, destination, verify):
-    docs = report["proposed"]
+def _publish(selected, docs, destination, verify, *, plan=None):
     out = Path(destination)
     root = out.resolve()
     if (
@@ -154,10 +153,12 @@ def _publish(selected, report, destination, verify):
             raise ValueError("Stale profile")
         contents.pop(selected.path.name)
         text = selected.text
-    extra = [role for role in ROLES if role not in sources]
-    if extra:
-        text += links(extra)
-    contents["DESIGN.md"] = with_brief(text, report).encode()
+    if plan is not None:
+        extra = [role for role in ROLES if role not in sources]
+        if extra:
+            text += links(extra)
+        text = with_brief(text, plan)
+    contents["DESIGN.md"] = text.encode()
     for role, doc in docs.items():
         name = sources[role]["file"] if role in sources else f"easyeda/{role}.json"
         if role == "pcb":
@@ -217,6 +218,8 @@ def plan_pcb(
     )
     docs = _proposal(selected, layers, priority, saved, populated, hints)
     decision = docs["pcb"].pop("decision", None)
+    # Placement decisions have their own scope. Preserve existing rule review IDs.
+    placement = docs["pcb"].pop("placementReview")
     conflicts, pending = process_review(docs)
     outline = any(
         a.key[1] in ("LINE", "ARC", "POLY") and a.body.get("layerId") == 11
@@ -300,6 +303,7 @@ def plan_pcb(
             native_conflicts,
         ]
     )
+    docs["pcb"]["placementReview"] = placement
     if approved is not None and (approved != key or conflicts):
         raise ValueError(
             "Stale or conflicting PCB proposal. Review the current proposal first."
@@ -351,7 +355,7 @@ def plan_pcb(
             raise ValueError("Stale target")
 
     if destination is not None:
-        report["output"] = _publish(selected, report, destination, verify)
+        report["output"] = _publish(selected, docs, destination, verify, plan=report)
     else:
         verify()
     return report

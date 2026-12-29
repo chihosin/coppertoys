@@ -6,6 +6,8 @@ Install `coppertoys[design]`. The functions below accept `coppertoys.design.Desi
 
 Complete [rule selection and confirmation](layout-rules.md) before generating a pose grid. Use the approved baseline and its effective rules to size channel reservations for `optimize_placement`. Keep assembly courtyard spacing separate from electrical clearance. If a process or rule change affects a reservation, recalculate it and recheck placement feasibility before continuing.
 
+For a new or revised placement, [review the unrouted result](layout-rules.md#review-placement-before-routing) between placement and routing. The combined recipe below assumes authorization for both phases. When the user is reviewing placement, stop after the placement checks and preserve the candidate.
+
 Derive candidates independently from the same digest. Read original rules, outline, fixed components, locks and keepouts first. List IDs and nets authorized for removal. Before moving components, remove only authorized connected traces. Reject moves of footprints with their own keepouts. Budget candidate combinations, search nodes and layer transitions. On search failure, record the cause and retry another placement or channel while preserving clearance and process limits.
 
 1. Specify displacement relative to the current anchor and absolute angle with `pose_grid`. Use `optimize_placement` to minimize weighted pad distances and anchor displacement costs over discrete combinations. Check closed same-side courtyards, board edges, keepouts and reservations. Input order breaks ties. Excess combinations fail before enumeration. Record `original_score`, `score`, `evaluated` and `feasible`. Check package bodies, pad spacing, polarity and assembly separately.

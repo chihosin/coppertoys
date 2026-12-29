@@ -8,6 +8,8 @@ Use [local planning recipes](planning.md) for constraint-based candidate generat
 
 Before planning a placement, [confirm the rule profile and verify any import](layout-rules.md). After import, set `MANIFEST` to the verified copy and record its new digest. Apply the same rules to every candidate in the comparison.
 
+Before committing to routes on a changed placement, [obtain placement acceptance](layout-rules.md#review-placement-before-routing) or follow the user's explicit delegation. Recheck placement against the reviewed limits after moving a part.
+
 Use one Pro installation to verify version, session, Board, PCB and every schematic sheet. Keep the original directory unchanged with its digest. Read the manifest on a closed copy and query the specified net. Add `--board "$BOARD_UUID"` for multiboard queries. Write examples require exactly one board and one PCB.
 
 ```sh

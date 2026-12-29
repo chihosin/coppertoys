@@ -8,6 +8,8 @@ Install `coppertoys[design,films]` for Python 3.12 through 3.14. See the [root i
 
 Before placement, [confirm or import the user's layout rules](../src/py/coppertoys/skills/coppertoys/references/layout-rules.md). The [profile example](../examples/README.md#reuse-layout-rules-before-placement) compares defaults in mil and verifies the selected rules on a fresh copy. Use that copy as the baseline for subsequent searches.
 
+Show the unrouted board for [placement review](../src/py/coppertoys/skills/coppertoys/references/layout-rules.md#review-placement-before-routing) before starting routing. Rules and component positions have separate decisions.
+
 `MANIFEST` points to the manifest. This read-only example hashes the manifest, PCB, footprints, schematics and configuration together. Record board and PCB identities before choosing movable references, editable nets and primitives.
 
 ```python

@@ -4,6 +4,8 @@ Define the user's decision first. For review alone, measure the existing project
 
 For new or revised placements, [confirm the user's rules](layout-rules.md) before choosing positions. Include escape space, via access, ground returns, pour connections and power corridors in the feasibility review.
 
+[Show the placement before routing](layout-rules.md#review-placement-before-routing). Preserve the approved mechanical anchors and record any permitted adjustment radii.
+
 ## Establish verifiable evidence
 
 1. Fix project revision, assembly variant, outline, stackup, process, mounting envelope and immovable items. Distinguish required layouts, measured prototypes and finished comparison boards. In agreed blind trials, consult only permitted inputs and vendor materials before freezing results.

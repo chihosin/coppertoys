@@ -1,6 +1,9 @@
 {
   "format": "easyeda.pcb-intent.v1",
   "outline": "preserve-existing",
+  "placementReview": {
+    "fixedRefs": ["J1", "SW1"]
+  },
   "layerRolesTopToBottom": [
     "components-and-signals",
     "ground-reference",

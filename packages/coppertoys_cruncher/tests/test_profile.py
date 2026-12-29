@@ -204,3 +204,41 @@ def test_pcb_plan(tmp_path, capsys):
     )
     assert json.loads(capsys.readouterr().out)["status"] == "confirmed"
     assert main([*args, "--layers", "2"]) == 2
+
+
+def test_placement_review(tmp_path, capsys):
+    from coppertoys import EasyEDAProject, profiles
+
+    project = EasyEDAProject.create("Orbit", tmp_path / "Orbit")
+    project.add_schematic()
+    project.add_pcb()
+    path = project.write_project().project_file
+    profiles.init_profile(tmp_path, pcb=True)
+    plan = profiles.plan_pcb(path)
+    facts = tmp_path / "placement.json"
+    data = {
+        "target": plan["target"],
+        "outlineMm": [[0, 0], [2, 0], [0, 2]],
+        "parts": {"J1": [1, 0, 90, "bottom"]},
+    }
+    facts.write_text(json.dumps(data))
+    args = ["profile", "placement", "--path", str(path), "--facts", str(facts)]
+    assert main(args) == 4
+    assert "wait for the user" in capsys.readouterr().out
+    assert main([*args, "--json"]) == 4
+    first = json.loads(capsys.readouterr().out)
+    assert first["requiresPlacementReview"] and first["fixedRefs"] == ["J1"]
+    out = tmp_path / "confirmed"
+    record = [*args, "--approve", first["review_id"], "--out", str(out), "--json"]
+    data["parts"]["J1"][2] = 0
+    facts.write_text(json.dumps(data))
+    assert main(record) == 2
+    assert "Stale" in json.loads(capsys.readouterr().out)["reason"] and not out.exists()
+    data["parts"]["J1"][2] = 90
+    facts.write_text(json.dumps(data))
+    assert main(record) == 0
+    accepted = json.loads(capsys.readouterr().out)
+    assert accepted["status"] == "confirmed"
+    assert main([*args, "--profile", accepted["output"]]) == 0
+    assert "wait for the user" not in capsys.readouterr().out
+    assert main(record) == 2

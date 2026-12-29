@@ -14,6 +14,7 @@ def register(commands):
     for name, description in {
         "init": "Create a schematic starter with optional PCB targets without replacing files.",
         "plan": "Review PCB targets before placement. No project changes.",
+        "placement": "Review unrouted component positions before routing. No project changes.",
         "lint": "Resolve one DESIGN.md and its local references.",
         "export": "Capture a board on a new HALF_OFFLINE copy. Preview by default.",
         "diff": "Compare a board bundle or DESIGN.md with a board copy.",
@@ -46,14 +47,9 @@ def register(commands):
             )
             cmd.add_argument("directory", type=Path, nargs="?", default=Path("."))
             continue
-        if name == "plan":
+        if name in ("plan", "placement"):
             cmd.add_argument(
                 "--profile", type=Path, help="Override automatic DESIGN.md selection."
-            )
-            cmd.add_argument(
-                "--native",
-                action="store_true",
-                help="Read Pro defaults on a fresh HALF_OFFLINE copy.",
             )
             cmd.add_argument(
                 "--out",
@@ -65,6 +61,24 @@ def register(commands):
                 metavar="REVIEW_ID",
                 help="Record a user decision in --out. Grants no native write permission.",
             )
+            if name == "placement":
+                cmd.add_argument(
+                    "--facts",
+                    type=Path,
+                    required=True,
+                    help="Unrouted placement facts.",
+                )
+                cmd.add_argument(
+                    "--delegate",
+                    metavar="REVIEW_ID",
+                    help="Record explicit user delegation for this placement in --out.",
+                )
+            else:
+                cmd.add_argument(
+                    "--native",
+                    action="store_true",
+                    help="Read Pro defaults on a fresh HALF_OFFLINE copy.",
+                )
         elif name != "export":
             cmd.add_argument("profile", type=Path)
         if name != "lint":
@@ -101,6 +115,15 @@ def _run(args):
             priority=args.priority,
         )
         return {"status": "created", "output": str(path)}
+    if args.operation == "placement":
+        return profiles.review_placement(
+            args.path,
+            args.facts,
+            profile=args.profile,
+            approved=args.approve,
+            delegated=args.delegate,
+            destination=args.out,
+        )
     if args.operation == "plan":
         from coppertoys import Client
 
@@ -156,6 +179,15 @@ def _summary(report):
     for name in ("digest", "review_id", "output", "nativeFidelity"):
         if name in report:
             yield f"  {name}  {report[name]}"
+    if report.get("operation") == "placement":
+        if report["decision_id"]:
+            yield f"  Recorded decision  {report['decision_id']}"
+        yield "  Fixed  " + ", ".join(report["fixedRefs"])
+        for ref, limit in report["adjustableMm"].items():
+            yield f"  Adjustable  {ref}  {limit} mm from reviewed position"
+        if report["requiresPlacementReview"]:
+            yield "  Show the unrouted placement and wait for the user before routing."
+        yield "  Placement only. No engineering checks or native write permission."
     if report.get("operation") == "plan":
         docs = report["proposed"]
         s = docs["stackup"]
@@ -174,6 +206,7 @@ def _summary(report):
         for name, spec in docs["pcb"].get("specialNets", {}).items():
             yield f"  Exception {name}  {spec}"
         yield "  Design intent only. No native changes or fabrication approval."
+        yield "  Review placement separately before routing with ctc profile placement."
     for key, group in report.get("tokens", {}).items():
         if isinstance(group, dict):
             yield f"  {key}  {len(group)}"
@@ -233,6 +266,8 @@ def dispatch(args):
         code = {
             "created": 0,
             "confirmed": 0,
+            "delegated": 0,
+            "pending": 4,
             "proposed": 0,
             "conflict": 3,
             "valid": 0,

@@ -2,6 +2,8 @@
 
 For existing project reviews, use the table below to locate risks directly. For independent design, list each supply, signal and return endpoint from the drawings first. Record hard constraints, project defaults, vendor recommendations and unresolved conditions separately in scripts. Give each item a source, measurement endpoints, units, trigger and response. Leave unspecified requirements unknown. Never copy values from unrelated boards.
 
+Use these checks to inform [placement review](layout-rules.md#review-placement-before-routing). Defer route generation when the user asks to wait. Estimate space geometrically and report unverified items.
+
 ## Compare routing space before selecting placement
 
 - Start at the load supply pin. Identify supply and ground terminals of decoupling capacitors by power domain. Draw input, output and return paths. Measure the critical capacitor to load pin and ground terminal to return via distances separately. In tight layouts, compare capacitor arrangement, input path and the full supply trunk together. Chip origins alone are insufficient. Same-net capacitors can serve different roles.

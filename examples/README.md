@@ -103,6 +103,16 @@ ctc profile lint "$DRAFT/DESIGN.md"
 
 Omit `--profile` to use project settings or generate a starter. Use `ctc profile init "$NEW_WORKSPACE" --pcb --layers 2 --priority debug` to seed both styles before creating a project. See [PCB decisions and evidence](../src/py/coppertoys/skills/coppertoys/references/layout-rules.md) for native review, confirmation and verification.
 
+## Review placement before routing
+
+The example profile requires J1 and SW1 as fixed anchors. Adapt those references to the board. Generate the [placement facts](../src/py/coppertoys/skills/coppertoys/references/layout-rules.md#record-the-reviewed-positions) from the same candidate as the clean placement preview.
+
+```sh
+ctc profile placement --path "$TARGET" --profile "$DRAFT/DESIGN.md" --facts "$PLACEMENT" --json
+```
+
+Exit 4 means placement is pending. Show the user the unrouted board and wait for their decision. The rules review ID cannot approve the placement.
+
 ## Review design profiles
 
 Use matching SDK and Cruncher wheels with the `profile` extra. From the repository root, try the [branded example profile](design-profile/DESIGN.md) without opening Pro.

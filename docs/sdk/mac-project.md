@@ -134,6 +134,12 @@ Use `profiles.init_profile(workspace, pcb=True, layers=4, priority="compact")` f
 
 See the [editable example](../../examples/design-profile/variants/compact-pcb/DESIGN.md), [confirmation workflow](../../src/py/coppertoys/skills/coppertoys/references/layout-rules.md) and [candidate measurements](../../src/py/coppertoys/skills/coppertoys/references/design-profiles.md#review-sheets-or-measured-alternatives).
 
+## Placement before routing
+
+Show the unrouted candidate and wait for placement acceptance unless the user explicitly delegates that decision. The [placement example](../../src/py/coppertoys/skills/coppertoys/references/layout-rules.md#record-the-reviewed-positions) documents the project-script inputs. Call `profiles.review_placement(manifest, facts, profile=path)` with the original target, outline and all poses. `placementReview.fixedRefs` in pcb.json declares required fixed references. Optional `adjustableMm` in the candidate sets radial displacement limits for named parts. Other positions, all rotations and mounted sides stay fixed.
+
+The placement review ID binds the candidate to the board and PCB targets separately from rule confirmation. Pass that ID via `approved=` after acceptance or `delegated=` for explicit user delegation, with `destination=` set to a new private profile directory. The resulting `placementReview.decision` includes real coordinates. Compare later candidates against that profile and check `requiresPlacementReview`. A change beyond agreed limits returns `pending` with reasons. The CLI returns 4 for a pending placement and 0 for a matching decision. These results concern user intent only. Verify completeness, mechanical fit, electrical behavior and any native edits independently.
+
 ## Project and design interfaces
 
 For historical script names and their SDK equivalents, see the [interface matrix](api.csv).

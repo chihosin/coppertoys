@@ -44,6 +44,7 @@ def links(roles):
         "\n\n## PCB design targets\n\n"
         + "".join(f"- `@easyeda/{role}.json`\n" for role in roles)
         + "\nThese are design targets. Verify the effective project rules, physical stack and order options separately.\n"
+        + "\nReview the unrouted placement with the user before routing unless they explicitly delegate that decision. Keep placement decisions separate from rule confirmation.\n"
     )
 
 
@@ -122,6 +123,10 @@ def validate_target(role, data):
 
 
 def validate_preferences(pcb):
+    if "placementReview" in pcb:
+        from .placement import validate_review
+
+        validate_review(pcb["placementReview"])
     if "decision" in pcb:
         record = pcb["decision"]
         if (

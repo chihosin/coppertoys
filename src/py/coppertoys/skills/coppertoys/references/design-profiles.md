@@ -51,13 +51,13 @@ Use a code span such as `@easyeda/schematic.json`. Each basename identifies a si
 | --- | --- | --- |
 | schematic.json | easyeda.schematic-style.v1 | Component styles, native sizes, section order and page preferences |
 | schematic-layout.json | easyeda.schematic-layout.v1 | Header and table geometry, rules, section grid and label placement |
-| pcb.json | easyeda.pcb-intent.v1 | Layout preferences, layer roles, special nets, silkscreen and ranking order |
+| pcb.json | easyeda.pcb-intent.v1 | Layout preferences, placement review, layer roles, special nets, silkscreen and ranking order |
 | rules.json | easyeda.layout-rules.v1 | Fourteen editable ordinary defaults and minimum radial annulus |
 | stackup.json | easyeda.stackup-target.v1 | Fabrication choices, copper weights, optional vendor stack ID and dielectric data |
 | rules.json | easyeda.rules.v1 | Portable definitions and explicit assignment coverage |
 | stackup.json | easyeda.stackup.v1 | Observed layer order and separate physical coverage |
 
-Use [PCB planning](layout-rules.md) for editable targets. The last two formats in the table are read-only captures. Choose one format per role. A native export preserves evidence and cannot become an editable target by changing its format string.
+Use [PCB planning](layout-rules.md) for editable targets and [placement review](layout-rules.md#review-placement-before-routing) for component positions. A ranked candidate still needs a placement decision. The last two formats in the table are read-only captures. Choose one format per role. A native export preserves evidence and cannot become an editable target by changing its format string.
 
 ## Compare closed boards
 
