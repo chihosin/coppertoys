@@ -210,7 +210,15 @@ def _summary(report):
         yield "  Ranking  " + (
             " > ".join(report["ranking"]) or "No eligible candidates"
         )
-    for key in ("issues", "unsupported", "blocked", "warnings", "pending", "conflicts"):
+    for key in (
+        "issues",
+        "unsupported",
+        "blocked",
+        "warnings",
+        "nativeConflicts",
+        "pending",
+        "conflicts",
+    ):
         for reason in report.get(key, []):
             yield f"  {key}  {reason}"
     if "reason" in report:

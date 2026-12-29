@@ -25,6 +25,7 @@ class Capture:
     scopes: dict
     issues: tuple[str, ...]
     unmatched_nets: tuple[dict, ...] = ()
+    evidence: dict | None = None
 
     def value(self, key):
         return self.scopes[key].get("value")
@@ -152,4 +153,15 @@ def capture_board(manifest, *, client=None, workspace=None):
         issues.append(
             f"net: {len(unmatched)} saved selectors missing from Pro readback"
         )
-    return Capture(identity, scopes, tuple(issues), unmatched)
+    # Only reached after successful session close, inventory checks and scratch cleanup.
+    evidence = {
+        "copy": str(path),
+        "project": target["project"],
+        "session": session,
+        "mode": "HALF_OFFLINE",
+        "headless": True,
+        "closeStatus": "closed",
+        "verifiedDigest": project.digest,
+        "copyRemoved": not path.parent.exists(),
+    }
+    return Capture(identity, scopes, tuple(issues), unmatched, evidence)

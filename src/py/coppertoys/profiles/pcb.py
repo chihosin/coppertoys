@@ -35,12 +35,7 @@ def preset(layers=2, priority="compact"):
             "power",
             "signals-and-ground",
         ]
-    if priority == "debug":
-        pcb["layoutPreferences"]["priority"] = priority
-        pcb["rankFeasibleLayoutsBy"] = [
-            "more-accessible-test-points",
-            "fewer-signal-layer-changes",
-        ]
+    pcb["layoutPreferences"]["priority"] = priority
     return docs
 
 
@@ -122,6 +117,8 @@ def validate_target(role, data):
             raise ValueError(
                 "Expected thicknessMm and er between each pair of copper layers"
             )
+        if sum(gap["thicknessMm"] for gap in gaps) >= data["thicknessMm"]:
+            raise ValueError("Dielectrics leave no thickness for copper")
 
 
 def validate_preferences(pcb):
@@ -142,13 +139,13 @@ def validate_preferences(pcb):
         if (
             not isinstance(prefs, dict)
             or set(prefs)
-            != {"priority", "powerDistribution", "assemblySides", "passivePackages"}
-            or prefs["priority"] not in ("compact", "debug")
-            or prefs["powerDistribution"] not in ("copper", "traces")
-            or type(prefs["assemblySides"]) is not int
-            or prefs["assemblySides"] not in (1, 2)
-            or not isinstance(prefs["passivePackages"], list)
-            or not all(_label(v) for v in prefs["passivePackages"])
+            - {"priority", "powerDistribution", "assemblySides", "passivePackages"}
+            or prefs.get("priority", "compact") not in ("compact", "debug")
+            or prefs.get("powerDistribution", "copper") not in ("copper", "traces")
+            or type(prefs.get("assemblySides", 1)) is not int
+            or prefs.get("assemblySides", 1) not in (1, 2)
+            or not isinstance(prefs.get("passivePackages", []), list)
+            or not all(_label(v) for v in prefs.get("passivePackages", []))
         ):
             raise ValueError("Invalid layoutPreferences")
     nets = pcb.get("specialNets", {})
@@ -160,7 +157,7 @@ def validate_preferences(pcb):
             or not isinstance(spec, dict)
             or set(spec) - {"kind", "impedanceOhm", "minimumWidthMil"}
             or spec.get("kind")
-            not in ("power", "switch", "rf", "differential", "signal")
+            not in ("power", "switch", "rf", "differential", "crystal", "signal")
             or any(not _positive(v) for k, v in spec.items() if k != "kind")
         ):
             raise ValueError(f"Invalid special net {net}")
@@ -169,7 +166,18 @@ def validate_preferences(pcb):
 def resolve_targets(files):
     """Derive ordinary widths once from layout defaults for linked target files."""
     pcb = files.get("pcb", {})
-    rules, stack = (files.get(k, {}) for k in TARGETS)
+    priority = pcb.get("layoutPreferences", {}).get("priority")
+    if priority:
+        pcb.setdefault(
+            "rankFeasibleLayoutsBy",
+            [
+                "more-accessible-test-points"
+                if priority == "debug"
+                else "smaller-area-if-outline-is-variable",
+                "fewer-signal-layer-changes",
+            ],
+        )
+    rules, stack = files.get("rules", {}), files.get("stackup", {})
     if rules.get("format") == TARGETS["rules"] and pcb:
         defaults = rules["defaults"]
         pcb.setdefault(
@@ -238,10 +246,10 @@ def process_review(docs):
             or s["controlledImpedance"]
             or s["finish"] not in ("OSP", "ENIG")
         ):
-            conflicts.append(
-                "Coupon options conflict with this stack or order service. Review paid options."
+            pending.append(
+                "These order options may need a paid service. Check pricing before ordering."
             )
         pending.append(
-            "Check current coupon eligibility, dimensions, finish, quantity and paid options at order time"
+            "Check current coupon eligibility at order time, including 5 single boards, 10–100 mm per side, finish and paid options"
         )
     return conflicts, pending

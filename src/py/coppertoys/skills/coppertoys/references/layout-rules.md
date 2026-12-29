@@ -19,6 +19,21 @@ Use `--profile "$PROFILE"` for a selected DESIGN.md. Otherwise the planner reads
 - The starter prefers compact placement, single-side assembly and power copper where appropriate. Keep high-current loops short, constrain switch-node copper and verify current capacity, thermals and return paths. More probe access can take priority. These preferences allow other solutions with suitable evidence.
 - Show the consequential Pro differences, including any current minimum that would reject the proposal. Preserve retained clearances, net, pair and region assignments. Leave unresolved coverage visible. If approval is pending, deliver the draft and continue independent work without generating placements.
 
+The editable DESIGN.md includes a snapshot of differences, net hints and unresolved checks. Keep any user guidance outside its generated review markers. `profile lint` validates declarations only. In the planning report, `conflicts` prevent accepting inconsistent targets. `nativeConflicts` identify values Pro would reject today. A successful proposal can contain these. For example, the 18/12 mil starter may require changing a higher native minimum. Keep the proposed size visible, explain the change and offer a compatible alternative if needed. A missing outline needs agreed dimensions and mechanical anchors before placement. The private JSON report records the temporary copy, verified digest, session and close status under `nativeEvidence`. Keep those details outside shared profiles.
+
+Confirm net names against connectivity. For example, the following optional `specialNets` entries in pcb.json describe an RF feed, two members of a USB pair and a crystal connection. The 90 ohm target applies to the pair. Verify actual pairing, stack and tolerances separately.
+
+```json
+{
+  "specialNets": {
+    "RF_ANT": {"kind": "rf", "impedanceOhm": 50},
+    "USB_P": {"kind": "differential", "impedanceOhm": 90},
+    "USB_N": {"kind": "differential", "impedanceOhm": 90},
+    "XTAL_IN": {"kind": "crystal"}
+  }
+}
+```
+
 ## Record and verify
 
 After the user chooses or authorizes the decision, record it with the same readback mode and current review ID. This is optional when the project already records the decision.

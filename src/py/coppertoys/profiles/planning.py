@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from ..eprj3 import Project, decode, digest, inventory
 from ..stackup import Stackup, copper_ids
 from ..transaction import publish_directory
+from .brief import with_brief
 from .capture import capture_board
 from .document import load_profile
 from .pcb import ROLES, SOURCES, TARGETS, links, preset, process_review, resolve_targets
@@ -57,6 +58,7 @@ def _hints(board):
     patterns = {
         "rf": r"RF(?:_.*)?|ANT(?:_.*)?|LNA_IN",
         "usb": r"USB\d*[_-]?D?[PMN+-]|D[PM+-]",
+        "crystal": r"(?:XTAL|OSC|XIN|XOUT)(?:[0-9]+|_.*)?",
         "switch": r"SW\d*|LX\d*|PHASE\d*|FB\d*",
         "power": r"VBUS|VBAT|VDD.*|VCC.*|V?\d+V\d*|VIN|VOUT",
     }
@@ -116,7 +118,8 @@ def _proposal(selected, layers, priority, saved, populated, hints):
     for role in TARGETS:
         if role in local:
             docs[role] = local[role]
-    docs["pcb"].update(pcb)
+    docs["pcb"]["layoutPreferences"].update(pcb.get("layoutPreferences", {}))
+    docs["pcb"].update({k: v for k, v in pcb.items() if k != "layoutPreferences"})
     if "rules" not in local and "ordinarySignal" in pcb:
         signal = pcb["ordinarySignal"]
         docs["rules"]["defaults"].update(
@@ -127,7 +130,8 @@ def _proposal(selected, layers, priority, saved, populated, hints):
     return docs
 
 
-def _publish(selected, docs, destination, verify):
+def _publish(selected, report, destination, verify):
+    docs = report["proposed"]
     out = Path(destination)
     root = out.resolve()
     if (
@@ -153,16 +157,17 @@ def _publish(selected, docs, destination, verify):
     extra = [role for role in ROLES if role not in sources]
     if extra:
         text += links(extra)
-    contents["DESIGN.md"] = text.encode()
+    contents["DESIGN.md"] = with_brief(text, report).encode()
     for role, doc in docs.items():
         name = sources[role]["file"] if role in sources else f"easyeda/{role}.json"
         if role == "pcb":
-            # Leave derived widths linked to rules.json when users edit the proposal.
-            implicit = {"pcb": {"format": doc["format"]}, "rules": docs["rules"]}
-            resolve_targets(implicit)
-            if doc["ordinarySignal"] == implicit["pcb"]["ordinarySignal"]:
-                doc = dict(doc)
-                del doc["ordinarySignal"]
+            # Preserve explicit policies, but keep inherited values linked to their source.
+            declared = inputs.json(name) if role in sources else {}
+            doc = {
+                k: v
+                for k, v in doc.items()
+                if k in declared or k not in ("ordinarySignal", "rankFeasibleLayoutsBy")
+            }
         contents[name] = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode()
     with TemporaryDirectory(dir=root.parent) as tmp:
         stage = Path(tmp) / "profile"
@@ -201,26 +206,29 @@ def plan_pcb(
     identity = {"digest": project.digest, "board": board.uuid, "pcb": board.pcb.uuid}
     selected = _select(project.manifest, profile)
     atoms = [(a.header, a.body) for a in board.pcb.atoms]
-    saved = len(copper_ids(atoms))
+    copper = copper_ids(atoms)
+    saved = len(copper)
     hints = _hints(board)
     populated = any(
-        board.pcb.of(k)
-        for k in (
-            "COMPONENT",
-            "VIA",
-            "POUR",
-            "LINE",
-            "ARC",
-            "FILL",
-            "POLY",
-            "RULE_SELECTOR",
-        )
+        a.key[1] in ("COMPONENT", "VIA", "POUR", "POURED", "RULE_SELECTOR")
+        or a.key[1] in ("LINE", "ARC", "FILL", "POLY")
+        and a.body.get("layerId") in copper
+        for a in board.pcb.atoms
     )
     docs = _proposal(selected, layers, priority, saved, populated, hints)
     decision = docs["pcb"].pop("decision", None)
     conflicts, pending = process_review(docs)
-    current = {"layers": saved}
+    outline = any(
+        a.key[1] in ("LINE", "ARC", "POLY") and a.body.get("layerId") == 11
+        for a in board.pcb.atoms
+    )
+    if not outline:
+        pending.append(
+            "No saved board outline. Confirm board dimensions, fixed connector locations and mechanical clearances"
+        )
+    current = {"layers": saved, "outlineRecords": outline}
     protected = {}
+    native_conflicts = []
     if native:
         capture = capture_board(project.manifest, client=client, workspace=workspace)
         if any(capture.target[k] != v for k, v in identity.items()) or capture.target[
@@ -259,12 +267,12 @@ def plan_pcb(
             requested = docs["rules"]["defaults"][key]
             limit = current["defaults"][minimum]
             if requested < limit:
-                pending.append(
+                native_conflicts.append(
                     f"{key} {requested} mil violates the current {minimum} of {limit} mil. Change and verify Pro rules before use"
                 )
     if hints:
         pending.append(
-            "Confirm hinted nets, impedance geometry, return paths and power constraints against the circuit"
+            "Confirm hinted nets, crystal keepouts, impedance geometry, return paths and power constraints against the circuit"
         )
     if "rf" in hints and len(docs["stackup"]["copperOz"]) == 4 and not populated:
         pending.append(
@@ -280,7 +288,17 @@ def plan_pcb(
         )
     changes = target_changes(docs, current)
     key = fingerprint(
-        [identity, docs, current, protected, native, sorted(pending), conflicts]
+        [
+            identity,
+            docs,
+            current,
+            protected,
+            native,
+            hints,
+            sorted(pending),
+            conflicts,
+            native_conflicts,
+        ]
     )
     if approved is not None and (approved != key or conflicts):
         raise ValueError(
@@ -304,12 +322,23 @@ def plan_pcb(
         "proposed": docs,
         "changes": changes,
         "protected": protected,
+        "nativeEvidence": capture.evidence if native else None,
+        "nativeConflicts": native_conflicts,
+        "requiresNativeChanges": (
+            bool(changes)
+            if native and "defaults" in current and "stackThicknessMm" in current
+            else None
+        ),
         "hints": hints,
         "pending": pending,
         "conflicts": conflicts,
         "references": SOURCES if docs["stackup"]["manufacturer"] == "JLC" else {},
         "warnings": selected.data["warnings"] if selected else [],
     }
+    if native_conflicts:
+        report["warnings"].append(
+            "Pro would reject proposed dimensions under the current rules. Review nativeConflicts before placement."
+        )
     if decision and not confirmed:
         report["warnings"].append(
             "Previous decision does not cover the current inputs or readback"
@@ -322,7 +351,7 @@ def plan_pcb(
             raise ValueError("Stale target")
 
     if destination is not None:
-        report["output"] = _publish(selected, docs, destination, verify)
+        report["output"] = _publish(selected, report, destination, verify)
     else:
         verify()
     return report

@@ -14,6 +14,5 @@
     "readingSide": "mounted-side"
   },
   "specialNets": {},
-  "requiresProjectRules": [],
-  "rankFeasibleLayoutsBy": ["smaller-area-if-outline-is-variable", "fewer-signal-layer-changes"]
+  "requiresProjectRules": []
 }

@@ -135,15 +135,38 @@ def test_guard_bad_and_orphan_files(tmp_path):
 def test_process_cannot_be_approved_when_conflicting(tmp_path):
     path = _blank(tmp_path / "Orbit")
     profiles.init_profile(tmp_path, pcb=True)
-    _edit(tmp_path / "easyeda/stackup.json", controlledImpedance=True)
+    rules = tmp_path / "easyeda/rules.json"
+    defaults = json.loads(rules.read_text())["defaults"]
+    _edit(rules, defaults=dict(defaults, track_min_mil=3))
     report = profiles.plan_pcb(path)
     assert report["conflicts"] and report["status"] == "conflict"
     with pytest.raises(ValueError, match="conflicting"):
         profiles.plan_pcb(
             path, destination=tmp_path / "new", approved=report["review_id"]
         )
-    _edit(tmp_path / "easyeda/stackup.json", service="standard")
-    assert profiles.plan_pcb(path)["status"] == "proposed"
+    _edit(rules, defaults=defaults)
+    _edit(tmp_path / "easyeda/stackup.json", controlledImpedance=True)
+    report = profiles.plan_pcb(path)
+    assert report["status"] == "proposed"
+    assert any("paid service" in reason for reason in report["pending"])
+
+
+def test_changing_priority_updates_inherited_ranking_only(tmp_path):
+    path = _blank(tmp_path / "Orbit")
+    draft = profiles.plan_pcb(path, destination=tmp_path / "draft")
+    pcb = tmp_path / "draft/easyeda/pcb.json"
+    _edit(pcb, layoutPreferences={"priority": "debug"})
+    planned = profiles.plan_pcb(path, profile=draft["output"])
+    policy = planned["proposed"]["pcb"]
+    assert policy["layoutPreferences"]["powerDistribution"] == "copper"
+    assert policy["rankFeasibleLayoutsBy"][0] == "more-accessible-test-points"
+    _edit(pcb, rankFeasibleLayoutsBy=[])
+    assert (
+        profiles.plan_pcb(path, profile=draft["output"])["proposed"]["pcb"][
+            "rankFeasibleLayoutsBy"
+        ]
+        == []
+    )
 
 
 def test_native_observations_do_not_certify_targets(tmp_path, monkeypatch):
@@ -244,3 +267,80 @@ def test_measurements_and_preferences(tmp_path):
         "RF impedance target",
         "pourClearanceMil",
     }
+
+
+def test_rf_hint_on_empty_board_preserves_explicit_choices(tmp_path):
+    path = _blank(tmp_path / "Orbit")
+    pcb = path.parent / "pcb" / "PCB1.epcb2"
+    with pcb.open("ab") as stream:
+        stream.write(row("NET", ("RF_ANT",)).encode())
+        stream.write(row("LINE", "outline", layerId=11).encode())
+    report = profiles.plan_pcb(path)
+    assert report["current"]["layers"] == 2
+    assert len(report["proposed"]["stackup"]["copperOz"]) == 4
+    assert report["hints"]["rf"] == ["RF_ANT"]
+    assert report["proposed"]["pcb"]["specialNets"] == {}
+    assert (
+        len(profiles.plan_pcb(path, layers=2)["proposed"]["stackup"]["copperOz"]) == 2
+    )
+    with pcb.open("ab") as stream:
+        stream.write(row("LINE", "trace", layerId=1).encode())
+    assert len(profiles.plan_pcb(path)["proposed"]["stackup"]["copperOz"]) == 2
+
+
+def test_native_conflict_snapshot_and_private_evidence(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    p = board(tmp_path / "source", row("NET", ("XTAL_N",)))
+    capture = sample(p)
+    capture.target.update(board=p.board().uuid, pcb=p.board().pcb.uuid)
+    capture = replace(capture, evidence={"session": "private-receipt"})
+    monkeypatch.setattr(planning, "capture_board", lambda *a, **kw: capture)
+    doc = profiles.init_profile(tmp_path, pcb=True)
+    rules = tmp_path / "easyeda/rules.json"
+    defaults = json.loads(rules.read_text())["defaults"]
+    _edit(
+        rules,
+        defaults=dict(
+            defaults,
+            via_min_outer_mil=15,
+            via_outer_mil=15,
+            via_min_drill_mil=9,
+            via_drill_mil=9,
+        ),
+    )
+    r = profiles.plan_pcb(p.manifest, native=True, destination=tmp_path / "draft")
+    assert r["nativeEvidence"] == capture.evidence
+    assert r["nativeConflicts"] and r["warnings"] and r["requiresNativeChanges"]
+    assert not r["conflicts"] and r["status"] == "proposed"
+    assert "XTAL_N" in r["hints"]["crystal"]
+    rendered = Path(r["output"]).read_text()
+    assert "private-receipt" not in rendered
+    assert (
+        "**Conflict**" in rendered and "XTAL_N" in rendered and "via outer" in rendered
+    )
+    capture = replace(capture, evidence={"session": "another-receipt"})
+    accepted = profiles.plan_pcb(
+        p.manifest,
+        native=True,
+        profile=r["output"],
+        approved=r["review_id"],
+        destination=tmp_path / "accepted",
+    )
+    text = Path(accepted["output"]).read_text()
+    assert text.count("### PCB review snapshot") == 1 and "**Confirmed**" in text
+    assert accepted["nativeConflicts"] == r["nativeConflicts"]
+    assert "another-receipt" not in text
+    assert profiles.load_profile(doc).data["files"]["pcb"].get("decision") is None
+
+
+def test_untrusted_net_names_do_not_create_profile_links(tmp_path):
+    path = _blank(tmp_path / "Orbit")
+    pcb = path.parent / "pcb" / "PCB1.epcb2"
+    with pcb.open("ab") as stream:
+        stream.write(row("NET", ("RF_`@private.json`",)).encode())
+    r = profiles.plan_pcb(path, destination=tmp_path / "draft")
+    assert not r["current"]["outlineRecords"]
+    assert "No saved board outline" in Path(r["output"]).read_text()
+    assert "@private.json" not in Path(r["output"]).read_text()
+    assert len(profiles.load_profile(r["output"]).data["hashes"]) == 4
