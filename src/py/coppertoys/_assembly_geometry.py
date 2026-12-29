@@ -395,13 +395,17 @@ def pad_connections(board, requests, *, window, pairs=()):
         gap = dimension(settings["gap"], positive=True)
         land = pad.land(layer)
         nearby = Point(pad.center).buffer(window, quad_segs=64)
+        # A long land can meet its pour well outside the paired area window.
+        relief = land.buffer(gap)
         parts = defaultdict(list)
         planes = set()
         for i in conn.by_group[group]:
             _, side, g, name, kind = conn.items[i]
             if kind == "pour" and g.intersects(nearby):
                 planes.add(side)
-            if layer == side and g.intersects(nearby):
+            if layer == side and (
+                g.intersects(nearby) or (kind == "pour" and g.intersects(relief))
+            ):
                 parts[kind].append((name, g))
         copper = union_all([g for records in parts.values() for _, g in records])
         area = copper.intersection(nearby).difference(land).area

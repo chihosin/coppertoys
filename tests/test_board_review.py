@@ -9,6 +9,7 @@ from coppertoys import EasyEDAPcb, Project, quality
 from coppertoys._cli import main
 from coppertoys.copper import CopperBoard, Trace
 from coppertoys.design import Design, Pad
+from coppertoys.native import encode_documents
 from coppertoys.profiles import load_profile
 from coppertoys.review import review_plan, review_project
 from shapely import Point, box
@@ -106,6 +107,17 @@ def test_project_preferences_and_validation(orbit, tmp_path):
     assert result["profile"] == load_profile(md).digest and result["missing"] == []
     assert result["policy"]["routingPreferences"]["preferCenteredPadEntry"]
     assert not result["policy"]["routingPreferences"]["avoidUnnecessaryBends"]
+    with EasyEDAPcb(orbit) as pcb:
+        pcb.authorize(nets=["GND"])
+        pcb.trace("GND", "B.Cu", 0.1, [(-1.3716, 1.3716), (-1.3716, -1.3716)])
+        with pytest.raises(ValueError, match="plan"):
+            pcb.review(plan="no")
+        draft = pcb.review(
+            plan=True, checks=["silk"], labels=[{"layer": 4, "text": "ABC"}]
+        )
+        assert draft["profile"] == result["profile"]
+        assert draft["policy"] == result["policy"]
+        assert draft["status"] == "measured"
     for bad in (
         {"silkscreen": {"editableText": "yes"}},
         {"routingPreferences": {"unknown": True}},
@@ -116,28 +128,74 @@ def test_project_preferences_and_validation(orbit, tmp_path):
             review_project(orbit, checks=["silk"])
 
 
-def test_pour_screen_separates_a_track_from_the_thermal():
-    land = box(1, 1, 2, 2)
-    pad = Pad(
-        "P",
-        "1",
-        "V",
-        (1, 2),
-        (1.5, 1.5),
-        land,
-        land,
-        Point(1.5, 1.5).buffer(0.2),
-        True,
-        local_id="p",
+def test_review_binds_raw_native_inputs(orbit):
+    doc = run_path(str(Path(__file__).with_name("test_stackup.py")))["source"]()
+    doc[0][1]["uuid"] = "p"
+    stack = [
+        dict(
+            doc[i + 1][1],
+            layerId=json.loads(doc[i][0]["id"])[1],
+            layerType=doc[i][1]["layerType"],
+        )
+        for i in range(1, 15, 2)
+    ]
+    path = orbit.parent / "orbit.epcb2"
+
+    def save():
+        for index, (head, _) in enumerate(doc):
+            head["ticket"] = index + 1
+        path.write_text(encode_documents({"p": doc}))
+
+    save()
+    raw = {
+        "board": "Orbit",
+        "pcb": "p",
+        "source": path.read_text(),
+        "stackup": {"unit": "mil", "layers": stack},
+        "components": [],
+        "copper": [],
+    }
+    doc.append(
+        (
+            {"type": "STRING", "id": "label"},
+            {"layerId": 3, "text": "X", "x": 10, "y": 15},
+        )
     )
-    board = CopperBoard(
-        [pad],
-        [Trace("V", 2, 0.3, (1.5, 1.5), (4, 1.5), "t")],
-        [],
-        [("V", 2, box(2.2, 0, 5, 3))],
-        box(0, 0, 6, 4),
+    save()
+    labels = [{"layer": 3, "text": "X"}]
+    with pytest.raises(ValueError, match="Stale board text"):
+        review_project(orbit, checks=["silk"], evidence=raw, labels=labels)
+    raw["source"] = path.read_text()
+    assert (
+        review_project(orbit, checks=["silk"], evidence=raw, labels=labels)["evidence"]
+        == "records"
     )
-    rules = {
+    doc.append(
+        (
+            {"type": "RULE", "id": '["RULE","SAFE","safeClearance"]'},
+            {"ruleState": "DEFAULT"},
+        )
+    )
+    save()
+    with pytest.raises(ValueError, match="Stale RULE"):
+        review_project(orbit, checks=["power"], evidence=raw)
+
+
+def test_review_includes_existing_connectivity_checks(orbit):
+    path = orbit.parent / "orbit.epcb2"
+    docs = Project.read(orbit).streams["orbit.epcb2"].documents()
+    doc = docs["p"]
+    head, row = next((h, r) for h, r in doc if h["type"] == "LINE")
+    doc.append((dict(head, id="short"), dict(row, netName="OTHER")))
+    path.write_text(encode_documents(docs))
+    report = review_project(orbit, checks=["copper"])
+    assert "shorts" in report["failures"]
+    assert report["checks"]["connectivity"]["shorts"]
+
+
+@pytest.fixture
+def thermal_rules():
+    return {
         "net": [],
         "region": [],
         "configuration": {
@@ -165,6 +223,58 @@ def test_pour_screen_separates_a_track_from_the_thermal():
             }
         },
     }
+
+
+def test_long_standalone_land_and_partial_feed(thermal_rules):
+    land = box(1, 3.5, 7, 4.5)
+    pad = Pad(
+        "",
+        "1",
+        "V",
+        (1, 2),
+        (4, 4),
+        land,
+        land,
+        Point(4, 4).buffer(0.2),
+        True,
+        local_id="p",
+    )
+    board = CopperBoard(
+        [pad], [], [], [("V", 2, box(6.5, 3.85, 10, 4.15))], box(0, 0, 11, 8)
+    )
+    for window in (2, 5):
+        result = quality.pour_connections(board, thermal_rules, window_mm=window)
+        assert result["coverage"]["evaluated"] == 1
+        assert not result["unresolved"] and not result["findings"]
+    board.zones = [("V", 2, box(6.5, 2, 10, 6))]
+    for overrides in ({}, {("", "p"): {"connectMode": "DIRECT"}}):
+        result = quality.pour_connections(board, thermal_rules, pad_bodies=overrides)
+        assert result["unresolved"][0]["attachment"] == "ambiguous"
+        assert not result["findings"]
+
+
+def test_pour_screen_separates_a_track_from_the_thermal(thermal_rules):
+    land = box(1, 1, 2, 2)
+    pad = Pad(
+        "P",
+        "1",
+        "V",
+        (1, 2),
+        (1.5, 1.5),
+        land,
+        land,
+        Point(1.5, 1.5).buffer(0.2),
+        True,
+        local_id="p",
+    )
+    board = CopperBoard(
+        [pad],
+        [Trace("V", 2, 0.3, (1.5, 1.5), (4, 1.5), "t")],
+        [],
+        [("V", 2, box(2.2, 0, 5, 3))],
+        box(0, 0, 6, 4),
+    )
+    rules = thermal_rules
     r = quality.pour_connections(board, rules)
     assert r["coverage"]["evaluated"] == 1 and not r["unresolved"]
     assert r["findings"][0]["attachment"] == "isolated"

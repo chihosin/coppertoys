@@ -73,6 +73,7 @@ def silk_inventory(design, *, expected=None):
             else:
                 missing.append(dict(item))
     return {
+        "evidence": "records",
         "strings": strings,
         "attributes": attributes,
         "graphics": [
@@ -148,7 +149,24 @@ def pour_connections(
     if requests:
         result = pad_connections(board, requests, window=window_mm)
         for row in result["evaluated"]:
-            rows.append(row | sites[row["objects"][0], row["layer"]])
+            row = row | sites[row["objects"][0], row["layer"]]
+            if (
+                row["attachment"] == "relieved"
+                and row["spokes"] == 1
+                and (
+                    row["settings"].get("attachment") == "solid"
+                    or row["width_mm"]
+                    > row["settings"].get("width", float("inf")) + tolerance_mm
+                )
+            ):
+                # A single wide crossing at the edge of a zone need not be a spoke.
+                row.update(
+                    status="unresolved",
+                    attachment="ambiguous",
+                    reason="Partial direct feed or a single thermal spoke",
+                )
+                unknown.append(row)
+            rows.append(row)
         unknown.extend(result["unresolved"])
     return {
         "evidence": board.evidence,

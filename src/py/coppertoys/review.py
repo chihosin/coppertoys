@@ -6,8 +6,8 @@ from pathlib import Path
 
 from . import quality
 from ._review_checks import _pad_bodies
-from .copper import CopperBoard
-from .design import Design
+from .copper import CopperBoard, _matches_source, copper_issues
+from .design import Design, records
 from .eprj3 import Project, digest, inventory
 from .profiles.pcb import preset
 from .profiles.planning import _select
@@ -60,6 +60,10 @@ def _review(design, geometry, *, checks, profile, labels, rules):
         if geometry.evidence == "plan":
             missing.append("copper")
         else:
+            audit = sections["connectivity"] = geometry.audit()
+            failed, unknown = copper_issues(audit)
+            failures.extend(failed)
+            missing.extend(unknown)
             add(
                 "copper_notches",
                 quality.copper_notches(geometry),
@@ -99,7 +103,7 @@ def _review(design, geometry, *, checks, profile, labels, rules):
         else "review"
         if advisory
         else "measured",
-        "evidence": geometry.evidence if geometry is not None else "records",
+        "evidence": geometry.evidence if set(requested) != {"silk"} else "records",
         "profile": profile.digest if profile else None,
         "policy": policy,
         "requested": list(requested),
@@ -114,6 +118,10 @@ def review_plan(design: Design, *, checks=None, profile=None, labels=None) -> di
     """Inspect an in-memory candidate. No fills, editor actions or inferred approval."""
     from .profiles import load_profile
 
+    return _draft(design, checks, load_profile(profile) if profile else None, labels)
+
+
+def _draft(design, checks, profile, labels):
     checks = tuple(checks) if checks is not None else None
     geometry = (
         CopperBoard.plan_geometry(design)
@@ -124,10 +132,49 @@ def review_plan(design: Design, *, checks=None, profile=None, labels=None) -> di
         design,
         geometry,
         checks=checks,
-        profile=load_profile(profile) if profile else None,
+        profile=profile,
         labels=labels,
         rules=None,
     )
+
+
+def _pending(design, project, checks, profile, labels):
+    result = _draft(design, checks, _select(project.manifest, profile), labels)
+    _verify(project)
+    return result
+
+
+def _verify(project):
+    if digest(inventory(project.manifest.parent)) != project.digest:
+        raise ValueError("Stale project")
+
+
+def _verify_inputs(design, report, checks):
+    """Copper verification alone does not bind board text or native rule records."""
+    from .native import parse_documents
+
+    if checks is not None and not {"silk", "power"}.intersection(checks):
+        return
+    live = parse_documents(report["source"])[report["pcb"]]
+    if checks is None or "silk" in checks:
+
+        def strings(doc):
+            return {
+                h["id"]: {k: r.get(k) for k in ("layerId", "text", "x", "y")}
+                for h, r in records(doc, "STRING")
+                if r.get("layerId") in (3, 4)
+            }
+
+        if not _matches_source(strings(design.doc), strings(live)):
+            raise ValueError("Stale board text in native evidence")
+    if checks is None or "power" in checks:
+        for kind in ("RULE", "RULE_TEMPLATE", "NET_CLASS", "RULE_REGION"):
+            saved, current = [
+                {h["id"]: r for h, r in records(doc, kind)}
+                for doc in (design.doc, live)
+            ]
+            if not _matches_source(saved, current):
+                raise ValueError(f"Stale {kind} in native evidence")
 
 
 def review_project(
@@ -166,17 +213,20 @@ def review_project(
     if checks is not None:
         checks = tuple(checks)
     rules = None
-    if checks and set(checks) == {"silk"} and evidence is None:
-        geometry = None
-    elif plan:
-        geometry = CopperBoard.plan_geometry(design)
+    if plan:
+        result = _draft(design, checks, policy, labels)
     else:
-        geometry = CopperBoard.from_project(project, selected.uuid, evidence=evidence)
+        geometry = None
+        if evidence is not None or not checks or set(checks) != {"silk"}:
+            geometry = CopperBoard.from_project(
+                project, selected.uuid, evidence=evidence
+            )
         if evidence is not None:
-            rules = evidence.get("report", evidence).get("ruleSet")
-    result = _review(
-        design, geometry, checks=checks, profile=policy, labels=labels, rules=rules
-    )
-    if digest(inventory(project.manifest.parent)) != project.digest:
-        raise ValueError("Stale project")
+            report = evidence.get("report", evidence)
+            _verify_inputs(design, report, checks)
+            rules = report.get("ruleSet")
+        result = _review(
+            design, geometry, checks=checks, profile=policy, labels=labels, rules=rules
+        )
+    _verify(project)
     return dict(digest=project.digest, board=selected.uuid, pcb=pcb.uuid, **result)

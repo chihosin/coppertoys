@@ -55,7 +55,7 @@ class Connections:
     def fragments(self, pad):
         return [
             i
-            for i in self.by_id[f"{pad.ref}.{pad.pin}"]
+            for i in self.by_id[pad.identity]
             if self.items[i][4] == "pad"
             and self.items[i][1] in pad.layers
             and self.items[i][2].intersection(pad.land(self.items[i][1])).area > 0
