@@ -32,6 +32,10 @@ def test_starter_and_scoped_decision(tmp_path):
     draft = tmp_path / "draft"
     first = profiles.plan_pcb(path, destination=draft)
     assert first["profile"] is None and first["status"] == "proposed"
+    assert first["proposed"]["pcb"]["layoutPreferences"] == {
+        "priority": "compact",
+        "powerDistribution": "copper",
+    }
     assert first["current"]["layers"] == 2 and "defaults" not in first["current"]
     assert first["proposed"]["stackup"]["copperOz"] == [1, 1]
     assert "decision" not in first["proposed"]["pcb"]
@@ -344,3 +348,37 @@ def test_untrusted_net_names_do_not_create_profile_links(tmp_path):
     assert "No saved board outline" in Path(r["output"]).read_text()
     assert "@private.json" not in Path(r["output"]).read_text()
     assert len(profiles.load_profile(r["output"]).data["hashes"]) == 4
+
+
+@pytest.mark.parametrize("manufacturer,count", [("Example", 6), ("JLC", 2)])
+def test_explicit_nonstarter_process_and_assembly(tmp_path, manufacturer, count):
+    path = _blank(tmp_path / "Orbit")
+    doc = profiles.init_profile(tmp_path, pcb=True)
+    files = doc.parent / "easyeda"
+    _edit(
+        files / "stackup.json",
+        manufacturer=manufacturer,
+        service="custom",
+        copperOz=[1] * count,
+    )
+    preferences = {
+        "priority": "debug",
+        "assemblySides": 2,
+        "passivePackages": ["0805", "1206"],
+        "powerDistribution": "traces",
+    }
+    _edit(
+        files / "pcb.json",
+        layoutPreferences=preferences,
+        layerRolesTopToBottom=["signals"] * count,
+    )
+    defaults = json.loads((files / "rules.json").read_text())["defaults"]
+    _edit(files / "rules.json", defaults=dict(defaults, track_min_mil=3))
+    plan = profiles.plan_pcb(path, destination=tmp_path / "draft")
+    assert plan["status"] == "proposed" and not plan["conflicts"]
+    assert any("selected fabrication process" in item for item in plan["pending"])
+    assert plan["proposed"]["pcb"]["layoutPreferences"] == preferences
+    assert (
+        profiles.plan_pcb(path, profile=plan["output"])["review_id"]
+        == plan["review_id"]
+    )

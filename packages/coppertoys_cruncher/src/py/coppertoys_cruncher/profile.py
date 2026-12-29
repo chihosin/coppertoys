@@ -186,7 +186,8 @@ def _summary(report):
         for ref, limit in report["adjustableMm"].items():
             yield f"  Adjustable  {ref}  {limit} mm from reviewed position"
         if report["requiresPlacementReview"]:
-            yield "  Show the unrouted placement and wait for the user before routing."
+            yield "  No matching placement record. Reuse applicable acceptance or delegation."
+            yield "  For an undecided new or changed placement, show it unrouted and wait for the user."
         yield "  Placement only. No engineering checks or native write permission."
     if report.get("operation") == "plan":
         docs = report["proposed"]
@@ -196,7 +197,11 @@ def _summary(report):
         yield f"  {report['readback']}  {report['current']['layers']} layers  {report['profile'] or 'CopperToys starter'}"
         yield f"  {s['manufacturer']}  {s['service']}  {s['material']}  {s['thicknessMm']} mm  {len(s['copperOz'])} layers  {s['copperOz']} oz  {s['solderMask']}  {s['finish']}"
         yield "  " + " / ".join(docs["pcb"]["layerRolesTopToBottom"])
-        yield f"  {p['priority']}  power via {p['powerDistribution']}  {p['assemblySides']} assembly side(s)  {' '.join(p['passivePackages'])}"
+        yield f"  {p['priority']}  power via {p['powerDistribution']}"
+        if "assemblySides" in p:
+            yield f"  Preferred assembly sides  {p['assemblySides']}"
+        if p.get("passivePackages"):
+            yield "  Preferred passive packages  " + ", ".join(p["passivePackages"])
         yield f"  Signal min/preferred {r['track_min_mil']}/{r['track_mil']} mil  gaps track/pour {r['track_clearance_mil']}/{r['pour_clearance_mil']} mil"
         yield f"  Via OD/drill min {r['via_min_outer_mil']}/{r['via_min_drill_mil']} preferred {r['via_outer_mil']}/{r['via_drill_mil']} mil  ring min {docs['rules']['minimumAnnularRingMil']} mil"
         for pad in ("smd", "pth"):
@@ -206,7 +211,7 @@ def _summary(report):
         for name, spec in docs["pcb"].get("specialNets", {}).items():
             yield f"  Exception {name}  {spec}"
         yield "  Design intent only. No native changes or fabrication approval."
-        yield "  Review placement separately before routing with ctc profile placement."
+        yield "  Rule confirmation does not decide placement. Compare positions with ctc profile placement if useful."
     for key, group in report.get("tokens", {}).items():
         if isinstance(group, dict):
             yield f"  {key}  {len(group)}"

@@ -44,7 +44,7 @@ def links(roles):
         "\n\n## PCB design targets\n\n"
         + "".join(f"- `@easyeda/{role}.json`\n" for role in roles)
         + "\nThese are design targets. Verify the effective project rules, physical stack and order options separately.\n"
-        + "\nReview the unrouted placement with the user before routing unless they explicitly delegate that decision. Keep placement decisions separate from rule confirmation.\n"
+        + "\nFor new or materially changed placements, reuse any applicable acceptance or delegation. Otherwise show the unrouted placement to the user before routing. Rule confirmation alone does not decide placement.\n"
     )
 
 
@@ -219,13 +219,30 @@ def resolve_targets(files):
         if pcb["ordinarySignal"]["escapeWidthMil"] < defaults["track_min_mil"]:
             raise ValueError("Signal escape width below the project minimum")
     if pcb and "ordinarySignal" not in pcb:
-        raise ValueError("Expected ordinarySignal or linked layout rules")
+        # Placement and diagnostic reviews need no invented width policy.
+        review_fields = {"routingPreferences", "silkscreen", "placementReview"}
+        if not review_fields.intersection(pcb) or pcb.keys() - review_fields - {
+            "format"
+        }:
+            raise ValueError("Expected ordinarySignal or linked layout rules")
     if (
         stack.get("format") == TARGETS["stackup"]
         and "layerRolesTopToBottom" in pcb
         and len(stack["copperOz"]) != len(pcb["layerRolesTopToBottom"])
     ):
         raise ValueError("Layer role count disagrees with copperOz")
+
+
+def decision_targets(docs):
+    """Bind design targets, independent of reminder settings and rule receipts."""
+    return {
+        **docs,
+        "pcb": {
+            k: v
+            for k, v in docs["pcb"].items()
+            if k not in ("routingPreferences", "decision")
+        },
+    }
 
 
 def process_review(docs):
@@ -242,6 +259,7 @@ def process_review(docs):
     if (
         s["manufacturer"] != "JLC"
         or s["material"] != "FR-4"
+        or s["service"] != "coupon-preferred"
         or len(s["copperOz"]) not in (2, 4)
     ):
         pending.append("Verify the selected fabrication process with the manufacturer")
@@ -261,17 +279,16 @@ def process_review(docs):
         or docs["rules"]["minimumAnnularRingMil"] * 2 * MIL < 0.1
     ):
         conflicts.append("Via drill or annular ring below the JLC process limit")
-    if s["service"] == "coupon-preferred":
-        if (
-            not 0.8 <= s["thicknessMm"] <= 1.6
-            or (n == 4 and (s["thicknessMm"] != 1.6 or s["solderMask"] != "green"))
-            or s["controlledImpedance"]
-            or s["finish"] not in ("OSP", "ENIG")
-        ):
-            pending.append(
-                "These order options may need a paid service. Check pricing before ordering."
-            )
+    if (
+        not 0.8 <= s["thicknessMm"] <= 1.6
+        or (n == 4 and (s["thicknessMm"] != 1.6 or s["solderMask"] != "green"))
+        or s["controlledImpedance"]
+        or s["finish"] not in ("OSP", "ENIG")
+    ):
         pending.append(
-            "Check current coupon eligibility at order time, including 5 single boards, 10–100 mm per side, finish and paid options"
+            "These order options may need a paid service. Check pricing before ordering."
         )
+    pending.append(
+        "Check current coupon eligibility at order time, including 5 single boards, 10–100 mm per side, finish and paid options"
+    )
     return conflicts, pending

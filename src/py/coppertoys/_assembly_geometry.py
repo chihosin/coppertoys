@@ -348,8 +348,12 @@ def _relief(land, pour, gap):
     return "relieved", len(pieces), min(widths), clear
 
 
-def pad_connections(board, requests, *, window, pairs=()):
-    """Measure actual thermal attachments and paired copper in equal-radius windows."""
+def pad_connections(board, requests, *, window, pairs=(), pour_keys=None):
+    """Measure thermal attachments and paired copper in equal-radius windows.
+
+    Optional (layer, primitive ID) pour_keys scope only the attachment test.
+    All conductors still contribute to connectivity and copper area.
+    """
     dimension(window, positive=True)
     conn = Connections(board)
     rows, unknown, excluded = [], [], []
@@ -410,7 +414,12 @@ def pad_connections(board, requests, *, window, pairs=()):
         copper = union_all([g for records in parts.values() for _, g in records])
         area = copper.intersection(nearby).difference(land).area
         areas[key, layer] = area
-        pour = union_all([g for _, g in parts["pour"]])
+        pours = [
+            (name, g)
+            for name, g in parts["pour"]
+            if pour_keys is None or (layer, name) in pour_keys
+        ]
+        pour = union_all([g for _, g in pours])
         kind, n, width, clear = _relief(land, pour, gap)
         expected = settings.get("spokes")
         minimum_width = settings.get("width")
@@ -444,7 +453,7 @@ def pad_connections(board, requests, *, window, pairs=()):
                 planes=sorted(planes),
                 vias=len({name for name, _ in parts["via"]}),
                 tracks=sorted({(name, widths[name]) for name, _ in parts["track"]}),
-                pours=sorted({name for name, _ in parts["pour"]}),
+                pours=sorted({name for name, _ in pours}),
             )
         )
     for a, b, layer in pairs:

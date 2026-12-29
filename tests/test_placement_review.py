@@ -187,3 +187,83 @@ def test_tolerance_is_relative_to_the_original_decision(candidate, tmp_path):
     record["placementReview"]["decision"]["baseline"]["parts"]["R1"][0] = 4.2
     pcb.write_text(json.dumps(record))
     assert profiles.review_placement(path, facts, profile=doc)["status"] == "pending"
+
+
+def test_rule_record_and_advisories_do_not_revoke_placement(candidate, tmp_path):
+    path, doc, facts = candidate
+    pcb = tmp_path / "Orbit.design/easyeda/pcb.json"
+    raw = json.loads(pcb.read_text())
+    rule_id = raw.pop("decision")["reviewId"]
+    pcb.write_text(json.dumps(raw))
+    key = profiles.review_placement(path, facts, profile=doc)["review_id"]
+    placed = profiles.review_placement(
+        path, facts, delegated=key, destination=tmp_path / "placed"
+    )
+    out = tmp_path / "recorded"
+    both = profiles.plan_pcb(
+        path, profile=placed["output"], approved=rule_id, destination=out
+    )["output"]
+    _edit(
+        out / "easyeda/pcb.json", routingPreferences={"preferCenteredPadEntry": False}
+    )
+    plan = profiles.plan_pcb(path, profile=both)
+    review = profiles.review_placement(path, facts, profile=both)
+    assert plan["status"] == "confirmed" and plan["review_id"] == rule_id
+    assert review["status"] == "delegated" and review["review_id"] == key
+    _edit(out / "easyeda/stackup.json", thicknessMm=1.2)
+    assert profiles.plan_pcb(path, profile=both)["status"] == "proposed"
+    assert profiles.review_placement(path, facts, profile=both)["status"] == "pending"
+
+
+def test_legacy_placement_receipt_requires_an_exact_match(candidate, tmp_path):
+    from coppertoys.profiles.pcb import ROLES
+    from coppertoys.profiles.references import fingerprint
+
+    path, doc, facts = candidate
+    files = profiles.load_profile(doc).data["files"]
+    policy = fingerprint({k: files[k] for k in ROLES})
+    legacy = {
+        "kind": "confirmed",
+        "baseline": facts,
+        "reviewId": fingerprint([policy, facts]),
+    }
+    pcb = tmp_path / "Orbit.design/easyeda/pcb.json"
+    _edit(pcb, placementReview={"fixedRefs": [], "decision": legacy})
+    assert profiles.review_placement(path, facts)["status"] == "confirmed"
+    _edit(pcb, placementReview={"fixedRefs": ["J1"], "decision": legacy})
+    assert profiles.review_placement(path, facts)["status"] == "pending"
+
+
+def test_standalone_placement_does_not_invent_route_targets(tmp_path):
+    path = _blank(tmp_path / "Orbit")
+    doc = tmp_path / "DESIGN.md"
+    doc.write_text("`@pcb.json`")
+    (tmp_path / "pcb.json").write_text(
+        json.dumps(
+            {
+                "format": "easyeda.pcb-intent.v1",
+                "placementReview": {"fixedRefs": ["TP7"]},
+            }
+        )
+    )
+    project = Project.read(path)
+    board = project.board()
+    facts = {
+        "target": {
+            "digest": project.digest,
+            "board": board.uuid,
+            "pcb": board.pcb.uuid,
+        },
+        "outlineMm": [[0, 0], [12, 0], [12, 9], [0, 9]],
+        "parts": {"TP7": [3, 2, 0, "bottom"]},
+    }
+    key = profiles.review_placement(path, facts)["review_id"]
+    placed = profiles.review_placement(
+        path, facts, delegated=key, destination=tmp_path / "chosen"
+    )
+    saved = profiles.load_profile(placed["output"]).data["files"]
+    assert set(saved) == {"pcb"} and "ordinarySignal" not in saved["pcb"]
+    assert (
+        profiles.review_placement(path, facts, profile=placed["output"])["status"]
+        == "delegated"
+    )

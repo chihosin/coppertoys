@@ -293,6 +293,11 @@ class CopperBoard:
     edge: object
     stackup: Stackup | None = None
     pour_ids: tuple[str, ...] = ()
+    # All zones conduct, but only native POURs follow the copper zone rules.
+    # Caller-supplied boards can identify those by layer and primitive ID.
+    dynamic_pours: frozenset[tuple[int, str]] | None = dataclass_field(
+        default=None, kw_only=True
+    )
 
     _project_sha256: str | None = dataclass_field(
         default=None, init=False, repr=False, compare=False
@@ -312,6 +317,7 @@ class CopperBoard:
             self.edge,
             self.stackup,
             self.pour_ids,
+            self.dynamic_pours,
         )
 
     @property
@@ -479,6 +485,7 @@ class CopperBoard:
         nets = {
             (r["layerId"], h["id"]): r["netName"] for h, r in records(b.doc, "POUR")
         }
+        dynamic_pours = frozenset(nets)
         shapes = cls.actual_pours(b, copper)
         for key, (net, shape) in fixed.items():
             if key in nets:
@@ -501,6 +508,7 @@ class CopperBoard:
             edge,
             stackup,
             tuple(key[1] for key in shapes),
+            dynamic_pours=dynamic_pours,
         )
 
     @staticmethod

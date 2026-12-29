@@ -1,6 +1,7 @@
 """Observe the public screen on a folder board, a draft and a poured connection."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from runpy import run_path
 
@@ -10,7 +11,7 @@ from coppertoys._cli import main
 from coppertoys.copper import CopperBoard, Trace
 from coppertoys.design import Design, Pad
 from coppertoys.native import encode_documents
-from coppertoys.profiles import load_profile
+from coppertoys.profiles import check_intent, load_profile
 from coppertoys.review import review_plan, review_project
 from shapely import Point, box
 
@@ -128,7 +129,8 @@ def test_project_preferences_and_validation(orbit, tmp_path):
             review_project(orbit, checks=["silk"])
 
 
-def test_review_binds_raw_native_inputs(orbit):
+@pytest.mark.parametrize("kind", ["RULE", "RULE_SELECTOR", "REGION"])
+def test_review_binds_raw_native_inputs(orbit, kind):
     doc = run_path(str(Path(__file__).with_name("test_stackup.py")))["source"]()
     doc[0][1]["uuid"] = "p"
     stack = [
@@ -170,14 +172,40 @@ def test_review_binds_raw_native_inputs(orbit):
         review_project(orbit, checks=["silk"], evidence=raw, labels=labels)["evidence"]
         == "records"
     )
-    doc.append(
-        (
-            {"type": "RULE", "id": '["RULE","SAFE","safeClearance"]'},
-            {"ruleState": "DEFAULT"},
+    if kind == "RULE_SELECTOR":
+        selector = {"type": kind, "id": json.dumps([kind, ["NET", "sense"]])}
+        row = {
+            "ruleOrder": 4,
+            "copperValue": {},
+            "ruleKeyValue": {"NET_LENGTH_TOLERANCE": ["default", None]},
+        }
+        doc.append((selector, row))
+        save()
+        assert review_project(orbit, checks=["power"], evidence=raw)["missing"] == [
+            "power"
+        ]
+        row["copperValue"] = {"COPPER": "local"}
+    elif kind == "REGION":
+        doc.append(
+            (
+                {"type": kind, "id": "keep"},
+                {
+                    "regionType": "PROHIBIT",
+                    "layerId": 1,
+                    "prohibitType": ["TRACK"],
+                    "path": [[0, 0, "L", 10, 0, 10, 10, 0, 10, 0, 0]],
+                },
+            )
         )
-    )
+    else:
+        doc.append(
+            (
+                {"type": kind, "id": json.dumps([kind, "SAFE", "safeClearance"])},
+                {"ruleState": "DEFAULT"},
+            )
+        )
     save()
-    with pytest.raises(ValueError, match="Stale RULE"):
+    with pytest.raises(ValueError, match=f"Stale {kind}"):
         review_project(orbit, checks=["power"], evidence=raw)
 
 
@@ -275,6 +303,17 @@ def test_pour_screen_separates_a_track_from_the_thermal(thermal_rules):
         box(0, 0, 6, 4),
     )
     rules = thermal_rules
+    fixed = replace(board, pour_ids=("fill",), dynamic_pours=frozenset())
+    assert quality.pour_connections(fixed, rules)["coverage"]["requested"] == 0
+    mixed = replace(
+        board,
+        zones=[*board.zones, ("V", 2, box(0, 0, 4, 3))],
+        pour_ids=("zone", "fill"),
+        dynamic_pours=frozenset({(2, "zone")}),
+    )
+    (finding,) = quality.pour_connections(mixed, rules)["findings"]
+    assert finding["attachment"] == "isolated"
+    assert finding["pours"] == ["zone"] and finding["area_mm2"] > 7
     r = quality.pour_connections(board, rules)
     assert r["coverage"]["evaluated"] == 1 and not r["unresolved"]
     assert r["findings"][0]["attachment"] == "isolated"
@@ -296,3 +335,30 @@ def test_installed_review_example(tmp_path):
     assert not result["failures"] and not result["missing"]
     for file in ("objects.svg", "zones.svg"):
         assert 'data-evidence="saved"' in (out / file).read_text()
+
+
+def test_review_only_preferences_need_no_routing_rules(orbit, tmp_path):
+    doc = tmp_path / "DESIGN.md"
+    doc.write_text("`@pcb.json`")
+    (tmp_path / "pcb.json").write_text(
+        json.dumps(
+            {
+                "format": "easyeda.pcb-intent.v1",
+                "routingPreferences": {
+                    "avoidUnnecessaryBends": False,
+                    "avoidAcuteCopperCorners": False,
+                },
+                "silkscreen": {"editableText": False},
+            }
+        )
+    )
+    pcb = Design(Project.read(orbit).streams["orbit.epcb2"].documents())
+    pcb.trace("GND", 2, 0.2, [(1, 2), (2, 2), (2.1, 2.1), (3, 2.1)])
+    pcb.trace("GND", 2, 0.2, [(3, 1), (4, 1), (3.5, 0.5)])
+    before = review_plan(pcb, checks=["routing"])
+    after = review_plan(pcb, profile=doc, checks=["routing"])
+    assert before["checks"] == after["checks"]
+    for key in ("jogs", "acute_junctions"):
+        assert key in before["advisory"] and key not in after["advisory"]
+    with pytest.raises(ValueError, match="ordinarySignal"):
+        check_intent(doc, orbit, {})

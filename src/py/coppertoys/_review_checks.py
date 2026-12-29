@@ -99,13 +99,18 @@ def pour_connections(
 
     Supply native ruleSet and optional PAD bodies keyed by (ref, local_id).
     Missing or region-dependent settings remain unresolved. The measurement
-    is of the fill itself. A separate track can still conduct to the pad.
+    is of the fill itself. Separate tracks and fixed copper can still conduct.
+    On supplied boards without dynamic_pours, all zones are treated as pours.
     """
     _require_physical(board)
     dimension(window_mm, positive=True)
     dimension(tolerance_mm)
     zones = defaultdict(list)
-    for net, layer, area in board.zones:
+    for i, (net, layer, area) in enumerate(board.zones):
+        if board.dynamic_pours is not None:
+            name = board.pour_ids[i] if board.pour_ids else f"pour:{i}"
+            if (layer, name) not in board.dynamic_pours:
+                continue
         if net and not area.is_empty:
             zones[net, layer].append(area)
     requests, unknown, sites = [], [], {}
@@ -147,7 +152,9 @@ def pour_connections(
             requests.append({"pad": key, "layer": layer, "defaults": defaults})
     rows = []
     if requests:
-        result = pad_connections(board, requests, window=window_mm)
+        result = pad_connections(
+            board, requests, window=window_mm, pour_keys=board.dynamic_pours
+        )
         for row in result["evaluated"]:
             row = row | sites[row["objects"][0], row["layer"]]
             if (

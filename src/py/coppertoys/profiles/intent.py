@@ -170,6 +170,10 @@ def check_intent(path, manifest, facts):
     policy = data["files"].get("pcb")
     if not policy:
         raise ValueError("Select a profile with pcb.json")
+    if "ordinarySignal" not in policy:
+        raise ValueError(
+            "Supply ordinarySignal or linked layout rules to compare layouts"
+        )
     targets = {
         k: data["files"][k]
         for k, v in TARGETS.items()

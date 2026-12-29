@@ -45,4 +45,4 @@ def fitted_poses(design, fitted, *, omitted=()):
 
 Inspect `original_score`, `score`, `evaluated` and `feasible` where useful. `placed = place(source)` leaves the source intact. `placed.poses` covers just the search subset. Use `fitted_poses(placed.design, fitted, omitted=dnp)` with an independently reconciled inventory for the preview and [placement facts](layout-rules.md#record-the-reviewed-positions). The example uses component anchors in the document frame, X right and Y down. Express outline and overlays in the same frame. Account separately for mechanical items without footprints and for pads left by omitted parts.
 
-Deliver the [unrouted placement for review](placement-review.md). Keep this exact candidate available for the decision. A placement-only task ends here.
+Deliver the [unrouted placement for review](placement-review.md) for placement-only work or an open decision. For routing already in scope, continue within prior acceptance or explicit delegation.

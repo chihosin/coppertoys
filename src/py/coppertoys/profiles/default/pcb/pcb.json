@@ -5,9 +5,7 @@
   "layerRolesTopToBottom": ["components-and-signals", "ground-and-signals"],
   "layoutPreferences": {
     "priority": "compact",
-    "powerDistribution": "copper",
-    "assemblySides": 1,
-    "passivePackages": ["0402", "0201"]
+    "powerDistribution": "copper"
   },
   "routingPreferences": {
     "preferCenteredPadEntry": true,

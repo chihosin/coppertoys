@@ -8,7 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from ..eprj3 import Project, digest, inventory
-from .pcb import ROLES, _label, _positive
+from .pcb import ROLES, _label, _positive, decision_targets
 from .planning import _publish, _select
 from .references import Inputs, fingerprint
 
@@ -143,16 +143,18 @@ def review_placement(
 
     # Bind the complete submitted candidate. Later moves are always measured
     # from the reviewed baseline, never from the previous small adjustment.
-    policy = fingerprint({k: files[k] for k in ROLES if k in files})
+    targets = {k: files[k] for k in ROLES if k in files}
+    policy = fingerprint(decision_targets(targets))
     key = fingerprint([policy, facts])
     issues = []
     status = "pending"
     if decision:
         before = decision["baseline"]
-        if (
-            before["target"] != facts["target"]
-            or fingerprint([policy, before]) != decision["reviewId"]
-        ):
+        if before["target"] != facts["target"] or decision["reviewId"] not in {
+            fingerprint([policy, before]),
+            # Older receipts also bound the rule decision and review reminders.
+            fingerprint([fingerprint(targets), before]),
+        }:
             issues.append("Board, PCB targets or recorded baseline changed")
         else:
             issues.extend(_differences(before, facts))

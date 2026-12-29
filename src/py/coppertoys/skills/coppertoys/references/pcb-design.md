@@ -4,7 +4,7 @@ Define the user's decision first. For review alone, measure the existing project
 
 For a [new or revised placement](placement.md), use the agreed rules before choosing positions. Include escape space, via access, ground returns, pour connections and power corridors in the feasibility review.
 
-[Show the placement before routing](placement-review.md). Preserve the approved mechanical anchors and record any permitted adjustment radii.
+If the placement decision is open, [show the placement before routing](placement-review.md). Preserve the approved mechanical anchors and record any permitted adjustment radii.
 
 ## Establish verifiable evidence
 

@@ -5,19 +5,19 @@ description: Design or inspect schematics, PCBs and manufacturing files in EasyE
 
 # CopperToys
 
-Start with the user's current goal. Answer how-to questions directly. Keep inspections read-only. For design work, preserve project intent and choose your own methods. Use the [Python SDK](references/sdk.md) through `coppertoys python script.py` in a managed install.
+Start with the user's current goal. Answer how-to questions directly. Keep inspections read-only. Choose methods and checks suited to the request. Prefer the [Python SDK](references/sdk.md) for project data and measurements. A managed install runs it with `coppertoys python script.py`.
 
 | Goal | Useful tools and evidence |
 | --- | --- |
 | Inspect, render, export or troubleshoot | [Saved files and desktop sessions](references/operations.md), [records](references/eprj3-format.md), [part identity](references/parts.md) |
 | Design a schematic or start DESIGN.md | [Project style, language and brand](references/design-profiles.md), [sheet creation](references/operations.md#build-a-single-sheet-circuit) |
-| Resolve missing PCB decisions | [Layout rules](references/layout-rules.md). Reuse settled choices. Group remaining decisions with `ctc profile plan`. |
+| Resolve missing PCB decisions | [Layout rules](references/layout-rules.md). Reuse settled choices. `ctc profile plan` can summarize open decisions. |
 | Place parts or evaluate a proposal | [Placement](references/placement.md), [placement review](references/placement-review.md) and relevant [circuit constraints](references/pcb-design.md) |
 | Route a reviewed layout | [Local tools](references/planning.md). Use [external routing](references/external-routing.md) only for an explicitly selected engine or job review. |
 | Evaluate or refine a PCB | `coppertoys pcb review --path "$MANIFEST"` or `pcb.review()`. See [scoped checks and close-ups](references/quality.md). |
 | Write or verify a deliverable | [Native design](references/native-design.md) and [production evidence](references/production.md#inspect-final-geometry). Compare the actual result with the request. Identify missing evidence separately. |
 
-**Placement decisions.** Show a new or materially changed placement unrouted. Wait for acceptance or explicit delegation before routing. A rule decision or preference cannot approve placement. A routing hold includes trial routes, solver previews, vias and pours. Respect existing decisions within their scope.
+**Placement decisions.** Reuse applicable acceptance or explicit delegation when routing is in scope. For an undecided new or materially changed placement, show it unrouted and wait for the user's decision before routing. A preference or rule confirmation alone cannot approve placement. A routing hold includes trial routes, solver previews, vias and pours. Narrow repairs and inspections need no new profile or unrelated approval.
 
 ## Verify on a copy
 

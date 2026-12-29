@@ -166,3 +166,17 @@ def test_arguments_are_checked():
             fn(board(Trace("A", 1, 0.2, (0, 0), (0, 0))))
         b = board(Trace("", 1, 0.2, (1, 1), (4, 4)), Trace("A", 7, 0.2, (0, 0), (0, 2)))
         assert len(fn(b)["unresolved"]) == 2
+
+
+@pytest.mark.parametrize("scale", [0.35, 2.5])
+def test_side_contact_on_scaled_bottom_land(scale):
+    shape = box(2 - scale, 3 - scale, 2 + scale, 3 + scale)
+    probe = Pad(
+        "TP7", "A", "sense", (2,), (2, 3), shape, shape, Polygon(), False, local_id="q"
+    )
+    x = 2 + 1.04 * scale
+    trace = Trace("sense", 2, 0.2 * scale, (x, 3), (x, 3 + 2 * scale), "stub")
+    (row,) = pad_side_contacts(board(trace, pads=[probe]))["findings"]
+    assert row["axis_gap_mm"] == pytest.approx(0.04 * scale)
+    assert row["run_mm"] == pytest.approx(scale)
+    assert row["overlap_area_mm2"] == pytest.approx(0.06 * scale**2)

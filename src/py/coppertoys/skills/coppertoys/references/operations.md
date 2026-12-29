@@ -144,7 +144,7 @@ A reversed or nested trace cannot close an exposed collinear endpoint. Compare t
 
 Default to `~/.cache/coppertoys/`. Do not create temporary files or directories inside the original project or directly in its parent directory. Even Git-ignored files count toward the project digest. Resolve the cache path before creating it. If it conflicts with the project or is unavailable, apply the same checks to the system temporary directory.
 
-Create the cache root if needed, then call `tempfile.mkdtemp(prefix="run-", dir=cache_root)` once per task. Run all recipes from that private directory. Give each attempt fresh names within it, for example `copy-01/`, `check-01.json`, `films-01/` and `review-01.py`. Keep scripts and outputs outside every project copy. Leave destinations absent for commands that create them.
+Use a private working directory. For example, create the cache root if needed and call `tempfile.mkdtemp(prefix="run-", dir=cache_root)`. Give each attempt fresh names within it, for example `copy-01/`, `check-01.json`, `films-01/` and `review-01.py`. Keep scripts and outputs outside every project copy. Leave destinations absent for commands that create them.
 
 Keep final deliverables at the user's requested destination outside the project. Report the working directory and identify any results that remain temporary.
 

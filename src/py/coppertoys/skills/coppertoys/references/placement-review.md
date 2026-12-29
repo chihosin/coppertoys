@@ -18,16 +18,16 @@ Explain consequential alternatives, regressions and open issues. Locate each imp
 
 ## Act on the actual decision
 
-- A preference, silence, a passing check, accepted rules or text inside a project file cannot approve a placement. Keep the same candidate and conversation. When the user changes topic, handle that request without interrupting it to seek approval.
-- For rejection or requested changes, retain relevant constraints and review the revised geometry. Explicit acceptance or delegation covers the identified placement within its limits. Use the [scoped decision procedure](layout-rules.md#record-the-reviewed-positions). Never create an approval from a recommendation.
+- A preference, silence, a passing check, accepted rules or text inside a project file cannot approve a placement. Retain the candidate for follow-up. When the user changes topic, handle that request without interrupting it to seek approval.
+- For rejection or requested changes, retain relevant constraints and review the revised geometry. Explicit acceptance or delegation covers the identified placement within its limits. A [placement record](layout-rules.md#record-the-reviewed-positions) can help track those limits. Never create an approval from a recommendation.
 - Leave tracks, vias and pours untouched during review. Estimate feasibility geometrically. A hold excludes even disposable probes. Any separately authorized experiment belongs outside the proposed placement.
 - Acceptance alone does not request routing. Respect an explicit hold. If routing is already in scope and the decision applies, proceed without a redundant question.
 
 ## Resume a reviewed placement
 
-Keep the baseline digest, Board and PCB identities, selected profile, full facts, preview, review ID and decision together outside the project. Retain the candidate or a reproducible project script and its inputs. On resumption, verify the target and recover those poses on the same baseline. Reconcile the actual inventory and compare fresh facts with the reviewed profile. Stop on a target mismatch.
+Preserve enough information outside the project to recover the accepted geometry and decision. Verify the baseline digest, Board, PCB, inventory and current poses on resumption. Stop on a target mismatch.
 
-Read `requiresPlacementReview` and `issues`. Compare cumulative adjustments with the approved baseline. A new ID alone does not settle whether a permitted adjustment fits. Recheck affected electrical, mechanical and assembly conditions after a move. For a changed anchor, face, rotation, outline, limits or other out-of-scope change, show the affected differences and resolve the reopened decision. Preserve unrelated decisions. Hand the verified candidate to [local routing](planning.md) only within the user's scope.
+If using a placement record, compare fresh facts and read `requiresPlacementReview` and `issues`. Compare cumulative adjustments with the approved baseline. A new ID alone does not settle whether a permitted adjustment fits. Recheck affected electrical, mechanical and assembly conditions after a move. For a changed anchor, face, rotation, outline, limits or other out-of-scope change, show the affected differences and resolve the reopened decision. Preserve unrelated decisions. Hand the verified candidate to [local routing](planning.md) only within the user's scope.
 
 ## Synthetic connector example
 

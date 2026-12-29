@@ -1,6 +1,6 @@
 # Confirm layout rules before placing components
 
-Use this step for placement design, including a new search after material changes. Read-only inspections can proceed immediately.
+Resolve open constraints that affect a new or materially changed layout. Existing rules, project evidence and decisions can be sufficient. The commands below are optional ways to compare and record them.
 
 Respect explicit decisions for this board, including delegated choices. Use a selected profile or authorized personal rules first. Offer a proposal for the gaps. A user may accept, adjust, provide settings or delegate a choice. Bundle unresolved tradeoffs into one short question in the user's language. Do not require the user to edit JSON, copy IDs or select an algorithm. Revisit only affected decisions when inputs change.
 
@@ -16,8 +16,8 @@ Use `--profile "$PROFILE"` for a selected DESIGN.md. Otherwise the planner reads
 
 - Explain the proposed process, thickness, layer roles and copper weights. The compact JLC FR-4 starter favors coupon-compatible options. Check [current process limits](https://www.jlc.com/portal/vtechnology.html) and [order terms](https://www.jlc.com/portal/server_guide_65083.html). A price, coupon qualification, vendor stack ID and controlled impedance service all need independent evidence.
 - A blank board with apparent RF nets can benefit from four layers and a continuous reference. Compare two layers for cost. Confirm the actual stack and dielectric dimensions before dimensioning RF or USB. Names are hints. Check the chip and circuit, connector, antenna, matching, switching node and return paths. Put confirmed exceptions in `pcb.json` under `specialNets`. Never apply the ordinary width to every net.
-- The starter prefers compact placement, single-side assembly and power copper where appropriate. Keep high-current loops short, constrain switch-node copper and verify current capacity, thermals and return paths. More probe access can take priority. These preferences allow other solutions with suitable evidence.
-- Show the consequential Pro differences, including any current minimum that would reject the proposal. Preserve retained clearances, net, pair and region assignments. Leave unresolved coverage visible. If approval is pending, deliver the draft and continue independent work without generating placements.
+- The starter prefers compact placement and power copper where appropriate. Set `layoutPreferences.assemblySides` and `passivePackages` only for a project that needs them. Keep high-current loops short, constrain switch-node copper and verify current capacity, thermals and return paths. More probe access can take priority. These preferences allow other solutions with suitable evidence.
+- Show the consequential Pro differences, including any current minimum that would reject the proposal. Preserve retained clearances, net, pair and region assignments. Leave unresolved coverage visible. While awaiting a decision, continue work independent of the unresolved choices.
 
 The editable DESIGN.md includes a snapshot of differences, net hints and unresolved checks. Keep any user guidance outside its generated review markers. `profile lint` validates declarations only. In the planning report, `conflicts` prevent accepting inconsistent targets. `nativeConflicts` identify values Pro would reject today. A successful proposal can contain these. For example, the 18/12 mil starter may require changing a higher native minimum. Keep the proposed size visible, explain the change and offer a compatible alternative if needed. A missing outline needs agreed dimensions and mechanical anchors before placement. The private JSON report records the temporary copy, verified digest, session and close status under `nativeEvidence`. Keep those details outside shared profiles.
 
@@ -36,7 +36,7 @@ Confirm net names against connectivity. For example, the following optional `spe
 
 ## Record and verify
 
-After the user chooses or authorizes the decision, record it with the same readback mode and current review ID. This is optional when the project already records the decision.
+To save a rule decision the user made or delegated, use the same readback mode and current review ID. A separate receipt is optional.
 
 ```sh
 ctc profile plan --path "$TARGET" --profile "$DRAFT/DESIGN.md" --native --work-dir "$WORK" --approve "$REVIEW_ID" --out "$DECIDED" --json
@@ -46,7 +46,7 @@ The new directory contains DESIGN.md and linked files. Reuse the profile on subs
 
 ## Review placement before routing
 
-For a new or materially changed [placement](placement.md), [show the unrouted candidate and resolve the placement decision](placement-review.md) before routing. Rule confirmation covers the rules only. An explicit hold includes trial routes, vias and pours.
+For a new or materially changed [placement](placement.md) outside existing acceptance or delegation, [show the unrouted candidate and resolve the placement decision](placement-review.md) before routing. Rule confirmation covers the rules only. An explicit hold includes trial routes, vias and pours.
 
 ### Record the reviewed positions
 
@@ -72,7 +72,7 @@ review = profiles.review_placement(manifest, facts, profile=profile)
 ctc profile placement --path "$TARGET" --profile "$PROFILE" --facts "$PLACEMENT" --json
 ```
 
-Exit 4 with `pending` is a normal request for review. Retain that preview's `review_id`. Only after the user accepts that exact candidate, record it in a new private profile directory.
+Exit 4 with `pending` means the profile has no matching placement record. Check for applicable acceptance or delegation before asking again. To record acceptance of this candidate, use its `review_id` in a new private profile directory.
 
 ```sh
 ctc profile placement --path "$TARGET" --profile "$PROFILE" --facts "$PLACEMENT" --approve "$PLACEMENT_ID" --out "$REVIEWED" --json
@@ -152,4 +152,4 @@ Pass `region_sets` for known overlapping regions and `native_checks=(old_check, 
 
 ## PCB review preferences
 
-Project `pcb.json` can override starter `routingPreferences` booleans for `preferCenteredPadEntry`, `avoidUnnecessaryBends`, `avoidAcuteCopperCorners` and `reviewCoveredTracks`. These select advisories. `silkscreen.editableText` defaults to true for board labels. Artwork may include vector logos. [Review](quality.md#inspect-a-candidate-or-a-delivered-board) the actual result against the expected labels and the intended circuit.
+Project `pcb.json` can override starter `routingPreferences` booleans for `preferCenteredPadEntry`, `avoidUnnecessaryBends`, `avoidAcuteCopperCorners` and `reviewCoveredTracks`. These select advisories while preserving measurements. For a scoped review, a linked `pcb.json` with `format: easyeda.pcb-intent.v1` and these preferences is sufficient. Comparing layout intent still needs signal widths or linked rules. `silkscreen.editableText` defaults to true for board labels. Artwork may include vector logos. [Review](quality.md#inspect-a-candidate-or-a-delivered-board) the actual result against the expected labels and the intended circuit.

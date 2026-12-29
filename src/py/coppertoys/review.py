@@ -47,12 +47,16 @@ def _review(design, geometry, *, checks, profile, labels, rules):
 
     if "routing" in requested:
         sections["routing"] = quality.routing_profile(geometry.traces, shorter_than=0)
-        if sections["routing"]["acute_junctions"]:
+        corners = policy["routingPreferences"]["avoidAcuteCopperCorners"]
+        if corners and sections["routing"]["acute_junctions"]:
             advisory.append("acute_junctions")
         sections["pad_notches"] = quality.pad_notches(geometry)
-        if sections["pad_notches"][
-            "preview" if geometry.evidence == "plan" else "exposed"
-        ]:
+        if (
+            corners
+            and sections["pad_notches"][
+                "preview" if geometry.evidence == "plan" else "exposed"
+            ]
+        ):
             advisory.append("pad_notches")
         add("jogs", quality.routing_jogs(geometry), "avoidUnnecessaryBends")
         add("pad_entries", quality.pad_entries(geometry), "preferCenteredPadEntry")
@@ -154,6 +158,26 @@ def _verify(project):
         raise ValueError("Stale project")
 
 
+def _rule_records(doc, kind):
+    result = {}
+    for head, row in records(doc, kind):
+        # Pro materializes empty per-net selectors and length defaults on open.
+        # Neither can assign a copper rule. Preserve all other selectors.
+        if (
+            kind == "RULE_SELECTOR"
+            and row.keys()
+            <= {"ruleOrder", "parent", "ruleKeyValue", "copperValue", "innerPlaneValue"}
+            and not row.get("parent")
+            and not row.get("copperValue")
+            and not row.get("innerPlaneValue")
+            and row.get("ruleKeyValue")
+            in (None, {}, {"NET_LENGTH_TOLERANCE": ["default", None]})
+        ):
+            continue
+        result[head["id"]] = row
+    return result
+
+
 def _verify_inputs(design, report, checks):
     """Copper verification alone does not bind board text or native rule records."""
     from .native import parse_documents
@@ -173,11 +197,15 @@ def _verify_inputs(design, report, checks):
         if not _matches_source(strings(design.doc), strings(live)):
             raise ValueError("Stale board text in native evidence")
     if checks is None or "power" in checks:
-        for kind in ("RULE", "RULE_TEMPLATE", "NET_CLASS", "RULE_REGION"):
-            saved, current = [
-                {h["id"]: r for h, r in records(doc, kind)}
-                for doc in (design.doc, live)
-            ]
+        for kind in (
+            "RULE",
+            "RULE_TEMPLATE",
+            "NET_CLASS",
+            "RULE_REGION",
+            "RULE_SELECTOR",
+            "REGION",
+        ):
+            saved, current = [_rule_records(doc, kind) for doc in (design.doc, live)]
             if not _matches_source(saved, current):
                 raise ValueError(f"Stale {kind} in native evidence")
 

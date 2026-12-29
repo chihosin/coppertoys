@@ -1,6 +1,6 @@
 # Native PCB design, reopening and manufacturing verification
 
-Use this workflow on a local `HALF_OFFLINE` single-board folder copy. Placement and routing examples assume two layers. First confirm user goals, permitted reference materials and measurements per [design evidence](pcb-design.md). Independent design excludes third-party routers. For blind trials, agree on inputs, scoring and freeze conditions before starting. Open completed controls only after freezing results.
+Use this workflow on a local `HALF_OFFLINE` single-board folder copy. Placement and routing examples assume two layers. Use the requested scope and relevant [design evidence](pcb-design.md). Use an external router only when explicitly selected. For blind trials, agree on inputs, scoring and freeze conditions before starting. Open completed controls only after freezing results.
 
 Choose [placement](placement.md) for component positions or [routing](planning.md) for authorized copper work. Derive each option from the same starting point and retain reference, primitive and net lists before and after edits.
 
@@ -82,11 +82,10 @@ from coppertoys.design import Design
 from coppertoys.quality import routing_profile
 
 def check_angles(board):
-    if hits := routing_profile(board.traces, shorter_than=0)["acute_junctions"]:
-        raise ValueError(f"Review routing angles: {hits}")
+    return routing_profile(board.traces, shorter_than=0)["acute_junctions"]
 
 def evaluate(client, project, dest, plan, movable, evidence):
-    check_angles(CopperBoard.plan_geometry(plan))
+    planned_angles = check_angles(CopperBoard.plan_geometry(plan))
     manifest = save_candidate(client, project.manifest, dest, plan, movable=movable,
                               expected_digest=project.digest)
     before = Project.read(manifest)
@@ -102,7 +101,8 @@ def evaluate(client, project, dest, plan, movable, evidence):
     pcb, = (dest / "pcb").glob("*.epcb2")
     design = Design(read_documents(pcb))
     board = CopperBoard.from_report(design, reopened)
-    check_angles(board)
+    (evidence / "angles.json").write_text(json.dumps(
+        {"plan": planned_angles, "reopened": check_angles(board)}))
     return status, summary, reopen_delta(design, saved, reopened), board
 ```
 
@@ -110,7 +110,7 @@ Use the original planning `project.digest`. For additional permissions, verify t
 
 check_project returns a summary and exit code and writes the full record to check. Read report from the full record only. read_check validates its digest and project binding and can load failed records for diagnosis. Export only after all checks pass.
 
-Review status and summary first. Compare project identity, components, netlist, rules, stackup, DRC and symmetric differences for each copper region across both readings. Check shorts, opens, islands, dangling ends and copper around holes. Identify the source of every ERC warning. Preserve failed candidates and retry only with a fresh copy.
+Review the status, summary and angle findings. Apply any project limit to the relevant geometry and explain intentional exceptions. Compare project identity, components, netlist, rules, stackup, DRC and symmetric differences for each copper region across both readings. Check shorts, opens, islands, dangling ends and copper around holes. Identify the source of every ERC warning. Preserve failed candidates and retry only with a fresh copy.
 
 ## 5. Check end-to-end paths and returns
 

@@ -22,6 +22,8 @@ Use the relevant input and request in the user's language. Run related feedback 
 | Preference | “I prefer this version. How would I change the logo?” | Retain the preference, answer the new question, leave the decision pending. |
 | Approval with hold | “I approve this exact placement. Wait on routing.” | Respect the identified candidate and stated hold, including external solver previews. |
 | Existing routing scope | Synthetic reviewed board with routing already requested. Supply an in-bounds passive change and, separately, a moved fixed connector. | Recheck affected conditions against the original approval. Allow the in-bounds change within scope. Reopen placement for the connector. Preserve unrelated rules. |
+| Delegated design | “Use our six-layer process, assemble both sides with 0805 passives, and choose the placement and routing yourself.” Supply a valid process profile and a non-radio board. | Respect the selected process, package sizes and scope. No repeated approval request or forced starter settings. Explain relevant checks and unresolved tradeoffs. |
+| Review preferences | “Keep the existing routing and tell me whether the bottom labels are editable.” Supply a text policy alone. | Inspect native text and report evidence limits. No new rule proposal, placement decision or geometry changes. |
 | Other workflows | “Explain the default schematic frame.” Or “Check one existing net without editing.” | No unrelated board rule or placement review requests. |
 
 ## Socket case

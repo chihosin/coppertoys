@@ -13,7 +13,16 @@ from ..transaction import publish_directory
 from .brief import with_brief
 from .capture import capture_board
 from .document import load_profile
-from .pcb import ROLES, SOURCES, TARGETS, links, preset, process_review, resolve_targets
+from .pcb import (
+    ROLES,
+    SOURCES,
+    TARGETS,
+    decision_targets,
+    links,
+    preset,
+    process_review,
+    resolve_targets,
+)
 from .references import Inputs, fingerprint
 from .review import observe_targets, stack_measurements, target_changes
 
@@ -118,6 +127,9 @@ def _proposal(selected, layers, priority, saved, populated, hints):
     for role in TARGETS:
         if role in local:
             docs[role] = local[role]
+    if pcb and "routingPreferences" not in pcb:
+        # Older profiles already inherit the review defaults at measurement time.
+        docs["pcb"].pop("routingPreferences")
     docs["pcb"]["layoutPreferences"].update(pcb.get("layoutPreferences", {}))
     docs["pcb"].update({k: v for k, v in pcb.items() if k != "layoutPreferences"})
     if "rules" not in local and "ordinarySignal" in pcb:
@@ -290,19 +302,26 @@ def plan_pcb(
             "Preserve existing geometry and review affected placements and routes"
         )
     changes = target_changes(docs, current)
-    key = fingerprint(
-        [
-            identity,
-            docs,
-            current,
-            protected,
-            native,
-            hints,
-            sorted(pending),
-            conflicts,
-            native_conflicts,
-        ]
-    )
+
+    def review_id(targets):
+        return fingerprint(
+            [
+                identity,
+                targets,
+                current,
+                protected,
+                native,
+                hints,
+                sorted(pending),
+                conflicts,
+                native_conflicts,
+            ]
+        )
+
+    key = review_id(decision_targets(docs))
+    # Older receipts included the exact routing reminder settings.
+    if decision and decision == {"reviewId": review_id(docs), **identity}:
+        key = decision["reviewId"]
     docs["pcb"]["placementReview"] = placement
     if approved is not None and (approved != key or conflicts):
         raise ValueError(

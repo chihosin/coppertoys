@@ -93,7 +93,7 @@ To create a checked copy, pass the same arguments plus `destination=Path("paired
 
 ## Plan a PCB before placement
 
-Use a closed single-board folder project and a fresh directory outside it. The [compact four-layer example](design-profile/variants/compact-pcb/DESIGN.md) shows editable targets with synthetic RF and USB exceptions. The [board export example](design-profile/DESIGN.md) remains review-only.
+Use a closed single-board folder project and a fresh directory outside it. The [compact four-layer example](design-profile/variants/compact-pcb/DESIGN.md) shows editable targets with synthetic RF and USB exceptions. Single-side assembly, passive sizes and fixed references are specific to this example. The [board export example](design-profile/DESIGN.md) remains review-only.
 
 ```sh
 ctc profile plan --path "$TARGET"
@@ -111,7 +111,7 @@ The example profile requires J1 and SW1 as fixed anchors. Adapt those references
 ctc profile placement --path "$TARGET" --profile "$DRAFT/DESIGN.md" --facts "$PLACEMENT" --json
 ```
 
-Exit 4 means placement is pending. Show the user the unrouted board and wait for their decision. The rules review ID cannot approve the placement.
+Exit 4 means there is no matching recorded placement decision. Reuse applicable approval or explicit delegation. If a new or changed placement still needs a decision, show the unrouted board and wait before routing. The rules review ID cannot approve the placement.
 
 ### Check a synthetic placement
 
