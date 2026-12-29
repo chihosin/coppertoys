@@ -196,3 +196,7 @@ python -IB examples/pcb_inspection.py --bundle "$MANIFEST" "$CHECK" "$FILMS" "$P
 ```
 
 The first run uses synthetic geometry. It reports a 0.05 mm slit, a via 0.50 mm away and a reachable exit 3.00 mm along a trace. For the second run supply the saved manifest, check JSON, native film directory, process JSON and named assembly option JSON. See [the SDK guide](../docs/sdk/pcb-inspection.md) for the input fields and decision boundaries. Keep all five inputs outside the checkout.
+
+## Inspect a board during design
+
+Run `python examples/review_board.py "$OUT/review"` with an unused path. The [read-only example](review_board.py) builds Orbit, checks three expected labels, records its saved routing and copper, and draws two same-scale SVGs. Orbit has no pours, so hiding them leaves the same conductors. See [review scope and limitations](../docs/sdk/pcb-inspection.md#review-a-board-during-design) for native evidence and project profiles.

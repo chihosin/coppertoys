@@ -1,5 +1,43 @@
 # PCB inspection recipes
 
+## Review a board during design
+
+Use `coppertoys[profile]` for the read-only screen. [Run the example](../../examples/review_board.py) in a new output directory. The screen does not launch Pro, edit the project or grant production approval.
+
+```python
+from coppertoys import EasyEDAPcb, Project, quality
+from coppertoys.copper import CopperBoard
+from coppertoys.review import review_project
+
+def inspect_candidate(manifest, board_id, evidence, labels):
+    p = Project.read(manifest)
+    report = review_project(p, board_id, evidence=evidence, labels=labels)
+    board = CopperBoard.from_project(p, board_id, evidence=evidence)
+    for hit in report["checks"]["copper_notches"]["findings"]:
+        yield hit, quality.review_svg(board, layer=hit["layer"], xy=hit["xy"])
+```
+
+`EasyEDAPcb.review()` exposes the same screen. Use `checks=["routing", "silk"]` to narrow the scope. Use `plan=True` for unfilled drafts or `review_plan(design)` for a Design candidate. Plans do not predict actual fill. Saved checks use linked caches. Native checks require a matching native-check/2 receipt or raw `native.examine` result. Keep Gerber, connectivity, return paths, assembly and DRC evidence separate.
+
+```sh
+coppertoys pcb review --path "$MANIFEST" --only routing --plan
+coppertoys pcb review --path "$MANIFEST" --board "$BOARD" --profile "$PROFILE" --check "$CHECK" --labels "$LABELS"
+```
+
+The CLI reports JSON. Exit 0 covers measured and advisory results, 1 invalid inputs, 2 incomplete evidence and 3 unmet explicit label requirements. Inspect all lists even when a failure takes priority. `--only` is repeatable. A full screen enables the following sections.
+
+| Scope | Interpretation |
+| --- | --- |
+| routing | Centerline junctions, pad notches, small steps along open runs, off-center and oblique land crossings. Check actual branches, clearance, length tuning and intentional escapes. |
+| copper | `copper_notches` measures empty wedges on post-drill contours with a local probe. Features below probe scale can be missed. Single-object observations are grouped under `intrinsic`. Registered film geometry is an optional independent input via `layer` and `image`. `track_coverage` compares full pre-drill strokes to same-net zones, including fixed fills. Frozen overlap cannot prove safe deletion. |
+| power | `pour_connections` screens plated through lands within one thermal gap plus a matching allowance of a same-net fill on that layer. Uses native rules and saved PAD overrides. Region-dependent controls need separate selection. An isolated pour may coexist with a conducting track. This screen cannot establish current capacity or cover distant or missing pours. |
+| silk | Supply a JSON list of expected board strings such as `[{"layer":3,"text":"EN"}]`. Matching uses exact text, layer and multiplicity. Visible attributes, vector graphics and footprint artwork cannot substitute for a board string. Check position, legibility, pin mapping and film orientation separately. With no expectations, editability coverage remains unknown. |
+
+Pass the project's DESIGN.md or use the standard sibling discovery order. The starter `pcb.json` defines `silkscreen.editableText` and four boolean `routingPreferences`. Setting a routing preference to false removes the corresponding advisory from the summary while retaining measurements. Project settings override defaults. An explicit false for editable text permits outlined labels. The optional label list describes only the strings in scope. Use an empty list for a design known to require none. A project script supplying `check_intent` facts should report `silkscreen.editableText` from its verified inventory.
+
+For close-ups, `quality.review_svg(board, layer=1, focus="R1.1", span_mm=4)` returns SVG in board mm, viewed from above. Use `net` to highlight one net or `xy` to center a finding. Hiding zones with `pours=False` also hides fixed fills and planes. Both images use the same framing. Re-evaluate any edited design against fresh copper.
+
+
 Use Python 3.12 with the SDK design and films extras. Keep all geometry in board millimetres with Y down. Layer 1 is top and 2 is bottom. Read inner IDs in physical order from the bound stackup. Choose physical pad keys such as `J1.1#p4` for repeated pin numbers. A simple `J1.1` must identify one land. Keep project files and decisions outside the checkout.
 
 ```python

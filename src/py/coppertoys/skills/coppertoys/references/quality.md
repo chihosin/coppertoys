@@ -1,5 +1,27 @@
 # Design quality review from placement to actual copper
 
+## Inspect a candidate or a delivered board
+
+Choose the checks that answer the current question. The default screen combines routing, copper, power and silk. A managed install can run it without starting Pro.
+
+```sh
+coppertoys pcb review --path "$MANIFEST" --only routing --plan
+coppertoys pcb review --path "$MANIFEST" --check "$CHECK" --profile "$PROFILE" --labels "$LABELS"
+```
+
+`CHECK` is a matching native-check/2 receipt or raw native.examine result. `PROFILE` is DESIGN.md. `LABELS` is an independent list of expected board strings such as `[{"layer":3,"text":"EN"}]`. These inputs are optional. Inspect `advisory`, `failures` and `missing` separately. A missing input limits the corresponding claim. For a changed board, recheck the resulting geometry after refill and independent reopen.
+
+Use `review_plan(design)` from `coppertoys.review` on an in-memory Design, or `pcb.review(checks=["copper"])` on EasyEDAPcb. For localized evidence, use `quality.review_svg(board, layer=layer, xy=xy, span_mm=4)` with the reported point or `focus="U1.1"` instead of `xy`. Compare the same frame with `pours=False`. The latter hides all zones, including fixed copper. Both sides use top-view axes.
+
+| Question | SDK evidence |
+| --- | --- |
+| What deserves closer inspection? | `quality.routing_jogs`, `pad_entries` and `copper_notches` measure centerline shifts, land crossings and actual concave copper joins. The last also accepts a registered copper image with its physical layer. |
+| Does the pour do the intended work? | `quality.pour_connections` compares nearby plated lands to native settings. `track_coverage` identifies full same-net coverage on frozen copper. Check separate tracks, return paths and current requirements. Validate any alternative after repour. |
+| Is the engineering source editable? | `quality.silk_inventory` counts native board strings, visible attributes and graphics separately. Compare intended labels by layer, text and multiplicity. Verify printed appearance independently. |
+
+These are diagnostics. Preserve intentional geometry when it serves an electrical or mechanical purpose. Keep the evidence for any remaining tradeoff. See the [worked example](https://github.com/chihosin/coppertoys/blob/main/examples/review_board.py).
+
+
 For existing project reviews, use the table below to locate risks directly. For independent design, list each supply, signal and return endpoint from the drawings first. Record hard constraints, project defaults, vendor recommendations and unresolved conditions separately in scripts. Give each item a source, measurement endpoints, units, trigger and response. Leave unspecified requirements unknown. Never copy values from unrelated boards.
 
 Use these checks to inform [placement review](placement-review.md). Assess unrouted geometry without generating copper. Report unverified items. Apply the copper measurements below to existing or authorized routes.

@@ -9,7 +9,14 @@
     "assemblySides": 1,
     "passivePackages": ["0402", "0201"]
   },
+  "routingPreferences": {
+    "preferCenteredPadEntry": true,
+    "avoidUnnecessaryBends": true,
+    "avoidAcuteCopperCorners": true,
+    "reviewCoveredTracks": true
+  },
   "silkscreen": {
+    "editableText": true,
     "fontFamily": "JetBrains Mono",
     "fontWeight": 700,
     "readingSide": "mounted-side"

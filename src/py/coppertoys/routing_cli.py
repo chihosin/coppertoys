@@ -1,12 +1,13 @@
-"""Command line endpoints for local Freerouting jobs."""
+"""Read-only PCB review and local Freerouting jobs."""
 
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 from typing import Any
 
-from .client import Client
+from .client import Client, EasyEDAError
 from .routing import check_pcb_dangling, route_apply, route_log, route_pcb, route_status
 
 
@@ -15,6 +16,39 @@ def add_pcb_commands(
 ) -> argparse._SubParsersAction:
     pcb = commands.add_parser("pcb", help="Inspect a PCB or route a fresh local copy.")
     actions = pcb.add_subparsers(dest="action", required=True)
+    review = actions.add_parser(
+        "review",
+        help="Screen saved routing, actual copper, pad connections and native legends.",
+    )
+    review.add_argument(
+        "--path", type=Path, required=True, help="Saved .eprj3 manifest."
+    )
+    review.add_argument("--board", help="Board UUID. Required for multiple boards.")
+    review.add_argument(
+        "--only",
+        action="append",
+        choices=("routing", "copper", "power", "silk"),
+        help="Repeat to select checks. Default: all.",
+    )
+    review.add_argument(
+        "--profile", type=Path, help="Project DESIGN.md with PCB intent."
+    )
+    review.add_argument(
+        "--labels",
+        type=Path,
+        help="Expected native board text as a JSON list of {layer, text}.",
+    )
+    source = review.add_mutually_exclusive_group()
+    source.add_argument(
+        "--check",
+        type=Path,
+        help="Matching native-check/2 or raw native.examine JSON for actual fills and rules.",
+    )
+    source.add_argument(
+        "--plan",
+        action="store_true",
+        help="Screen a draft with no physical copper claims.",
+    )
     dangling = actions.add_parser(
         "check-dangling", help="Read the entire PCB and report tracks with open ends."
     )
@@ -91,6 +125,36 @@ def add_pcb_commands(
 
 
 def dispatch_pcb(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if args.action == "review":
+        try:
+            from .review import review_project
+
+            def load(path):
+                if path is None:
+                    return None
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+                if data is None:
+                    raise ValueError("Expected non-null review input")
+                return data
+
+            result = review_project(
+                args.path,
+                args.board,
+                checks=args.only,
+                plan=args.plan,
+                evidence=load(args.check),
+                labels=load(args.labels),
+                profile=args.profile,
+            )
+            return result, {"failed": 3, "incomplete": 2}.get(result["status"], 0)
+        except ImportError as exc:
+            raise EasyEDAError(
+                "MISSING_DEPENDENCY", "Install coppertoys[profile] for PCB review"
+            ) from exc
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError) as exc:
+            raise EasyEDAError(
+                getattr(exc, "code", "INVALID_PROJECT"), str(exc)
+            ) from exc
     if args.action == "check-dangling":
         result = check_pcb_dangling(
             Client(args.client),

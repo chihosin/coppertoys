@@ -2,14 +2,16 @@
 
 Use `coppertoys[design]` and a `coppertoys.design.Design` in board mm with native numeric layer IDs. For an existing accepted layout, stay within the requested change. For new or materially changed placements, [verify the decision and recover the candidate](placement-review.md#resume-a-reviewed-placement) before routing. Continue from that geometry without repeating the placement search. A hold excludes trial routes, vias and pours.
 
-## Constraints and sequence
+## Choose tools for the geometry
 
-Check the effective rules, critical paths, exceptions, locks, keepouts and return space. Derive comparable routes from the same reviewed baseline. Limit removals to authorized objects and nets. Budget search nodes and layer transitions. If a route fails, report the cause and try an alternative within scope. Return to [placement review](placement-review.md) if geometry must change beyond agreed limits.
+Compare routes from the accepted baseline. Protect the actual return path, clearances, locks and relevant [circuit constraints](pcb-design.md). If geometry needs to move outside the approved scope, return to [placement review](placement-review.md).
 
-1. Route constrained paths such as differential pairs and RF first, then compute reference layer reservations. Order escape segments in the direction of travel. For a centerline along positive X, the first trace lies on the smaller Y side. Trunk and supplied escape segments share a width. Draw narrow escapes separately and explain why. Abandon branches with failed offsets, crossings, obstacle collisions or excessive specified local skew.
-2. `return_corridors` projects all selected segments, branches and end caps at full width plus margin onto explicit reference layers. Recompute after every route change. Merge the resulting layer-indexed polygon snapshot with project keepouts as needed and pass it to `reserved`. Check ground vias and return continuity separately at transitions.
-3. `route` runs eight-direction A* between pads and connects the final segment exactly to off-grid endpoints. Per layer, it tries one or two horizontal, vertical or 45° segments, accepting simplification only when obstacle checks pass and combined length and bend cost does not increase. The grid starts at the first pad. Express bend and transition costs as equivalent lengths. Ordinary through-via search requires both `via=ViaSpec(outer_diameter, drill_diameter)` and `max_vias>0`. Check entire segments and all crossed layers. Avoid reservations and foreign copper. Search and simplification reject new acute joins with existing traces on the same net and layer, including joins between grid points. Update candidates after each trace and review duplicates, reversals and short segments. Preserve original VIA rules because the host may drop this flag.
-4. `stitch_return` searches eight rays from a reference pad for available via positions and generates short connections. `power_pour` merges trunks and branches of differing widths and clips against board shape, pour exclusions and reservations. Use native pour order, smaller numbers first. Reject split boundaries, holes and loss of same-net anchors. Verify actual clearance, area and connectivity after native repouring.
+| Need | Optional SDK tools |
+| --- | --- |
+| Coupled paths | `differential_route` and `return_corridors` for explicit path and reference reservations. Refresh reservations when geometry changes. |
+| Signal escapes | `route` supports grid search, bend cost and via budgets. Use `Design.trace` and `Design.via` for chosen paths. |
+| Ground and power | `stitch_return`, `power_pour` and `Design.pour`. Measure what actually connects after refill. |
+| Evaluate a candidate | [Review and compare actual geometry](quality.md#inspect-a-candidate-or-a-delivered-board). Electrical needs can justify a geometric exception. |
 
 ## Runnable recipe
 

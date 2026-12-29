@@ -123,6 +123,23 @@ def validate_target(role, data):
 
 
 def validate_preferences(pcb):
+    if "routingPreferences" in pcb:
+        prefs = pcb["routingPreferences"]
+        if (
+            not isinstance(prefs, dict)
+            or set(prefs)
+            - {
+                "preferCenteredPadEntry",
+                "avoidUnnecessaryBends",
+                "avoidAcuteCopperCorners",
+                "reviewCoveredTracks",
+            }
+            or any(type(v) is not bool for v in prefs.values())
+        ):
+            raise ValueError("Invalid routingPreferences")
+    silk = pcb.get("silkscreen", {})
+    if not isinstance(silk, dict) or type(silk.get("editableText", True)) is not bool:
+        raise ValueError("Invalid silkscreen policy")
     if "placementReview" in pcb:
         from .placement import validate_review
 

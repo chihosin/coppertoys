@@ -227,6 +227,10 @@ def check_intent(path, manifest, facts):
         silk = policy.get("silkscreen", {})
         if silk:
             actual = item.get("silkscreen", {})
+            if silk.get("editableText") and actual.get("editableText") is not True:
+                (failures if actual.get("editableText") is False else missing).append(
+                    "editable board text"
+                )
             for key in ("fontFamily", "fontWeight"):
                 if key in silk and actual.get(key) != silk[key]:
                     (missing if key not in actual else preferences).append(

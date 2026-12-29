@@ -7,8 +7,12 @@ from math import dist, isfinite
 from shapely import union_all
 
 from ._assembly_geometry import body_clearance, mounting_clearance, pad_connections
+from ._copper_review import copper_notches, track_coverage
 from ._notches import artwork_pad_notches, pad_notches
+from ._review_checks import pour_connections, silk_inventory
+from ._review_view import review_svg
 from ._routes import bypass_paths, emc_review, route_inventory
+from ._routing_review import pad_entries, routing_jogs
 from .geometry import parallel_sections, track_details
 from .measurements import _require_physical, path_details
 
@@ -17,18 +21,25 @@ __all__ = [
     "body_clearance",
     "bypass_paths",
     "compare_candidates",
+    "copper_notches",
     "courtyard_clearance",
     "decoupling",
     "emc_review",
     "mounting_clearance",
     "pad_connections",
+    "pad_entries",
     "pad_notches",
     "pair_geometry",
     "placement_group",
+    "pour_connections",
     "rail_profile",
+    "review_svg",
     "route_inventory",
     "route_profile",
+    "routing_jogs",
     "routing_profile",
+    "silk_inventory",
+    "track_coverage",
     "validate_pair_target",
 ]
 

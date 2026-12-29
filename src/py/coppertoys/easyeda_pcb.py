@@ -407,6 +407,33 @@ class EasyEDAPcb(BoardMetadata, DesignDocument):
 
         return export_model(self, kind, models=models, variant=variant, options=options)
 
+    def review(
+        self, *, evidence=None, checks=None, profile=None, labels=None, plan=False
+    ) -> dict:
+        """Inspect routing, copper, power and silk. Pending geometry uses plan=True."""
+        from .review import review_plan, review_project
+
+        self.design._ensure_open()
+        if self.design._edits or self.design._board_patch is not None:
+            raise ValueError("Review a saved copy of attribute changes")
+        if self._geometry is not None:
+            if not plan or evidence is not None:
+                raise ValueError(
+                    "Use plan=True without native evidence for pending geometry"
+                )
+            return review_plan(
+                self._geometry, checks=checks, profile=profile, labels=labels
+            )
+        return review_project(
+            self.design.project.source,
+            self.design.board_uuid,
+            evidence=evidence,
+            checks=checks,
+            profile=profile,
+            labels=labels,
+            plan=plan,
+        )
+
     def preview(self):
         return self.design.preview()
 

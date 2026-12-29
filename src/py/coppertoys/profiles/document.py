@@ -428,8 +428,6 @@ def _eda(role, data, warnings):
             "variable",
         ):
             raise ValueError("Unsupported outline policy")
-        if not isinstance(data.get("silkscreen", {}), dict):
-            raise ValueError("Invalid silkscreen policy")
         for key in ("layerRolesTopToBottom", "requiresProjectRules"):
             if key in data and (
                 not isinstance(data[key], list)

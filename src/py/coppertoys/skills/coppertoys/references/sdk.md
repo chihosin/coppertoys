@@ -11,6 +11,8 @@ Install `coppertoys[design,films]` with Python 3.12. Supply `pathlib.Path` point
 | Saving and rejection | `d.preview()["actions"]` shows differences and `d.updates()` checks pending writes. There is no equivalent in-place single-file overwrite. For stale digests or directory conflicts reload and use a fresh path. Keep failure records. Never mix primitives from different candidates. |
 | Diagnostics | NetlistError and IncompleteGeometryError indicate incomplete connectivity or geometry resolution respectively. Install the corresponding extra for missing optional modules. For unknown layers, ambiguous targets, evidence mismatches or session errors, keep exceptions and inputs. Never guess default layers or reuse stale records. |
 
+For read-only review, use `pcb.review()` on an EasyEDAPcb or `coppertoys.review.review_plan(design)` on a candidate. See [screens and views](quality.md#inspect-a-candidate-or-a-delivered-board).
+
 ## 1. Query connections
 
 Read `pad.land(layer)` for copper before drilling and `pad.opening_on(layer)` for the mask. A Pro `RECT` pad stores the corner diameter as a percentage of the short side. Keep `pad.native_radius` unchanged. For a rotated PCB `R` path, use the top-left anchor and a corner radius in mil.

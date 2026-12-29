@@ -77,6 +77,7 @@ def test_skill_commands_and_flags_match_cli_help(capsys):
         ("circuit", "create"),
         ("circuit", "build"),
         ("circuit", "check"),
+        ("pcb", "review"),
         ("pcb", "setup"),
         ("pcb", "route"),
         ("pcb", "route-apply"),

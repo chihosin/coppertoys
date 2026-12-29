@@ -149,3 +149,7 @@ Pass `reserved` to [placement planning](placement.md). Resolve affected nets, vi
 Compare pinned saved revisions with `before.compare_rules(after, baseline=approved_digest, final=current_digest)`. Check effective values, membership, unresolved selectors and raw definition edits. Each approval binds the exact change, scope and digests with a reason. A new digest requires a new review.
 
 Pass `region_sets` for known overlapping regions and `native_checks=(old_check, new_check)` to compare saved per-net spacing, track and via assignments with the native tables. Missing or conflicting assignments remain unresolved even after approval.
+
+## PCB review preferences
+
+Project `pcb.json` can override starter `routingPreferences` booleans for `preferCenteredPadEntry`, `avoidUnnecessaryBends`, `avoidAcuteCopperCorners` and `reviewCoveredTracks`. These select advisories. `silkscreen.editableText` defaults to true for board labels. Artwork may include vector logos. [Review](quality.md#inspect-a-candidate-or-a-delivered-board) the actual result against the expected labels and the intended circuit.

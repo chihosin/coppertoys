@@ -18,7 +18,7 @@ Use Python, the command line or a coding agent to work with `.eprj3` projects. T
 | --- | --- |
 | Where does this signal go? | [Match schematic pins to PCB pads](https://coppertoys.chihosin.ink/docs/schematics/#match-a-net-to-its-pads) across sheets, then check the copper path. |
 | What constrains a layout change? | [Reuse design rules](https://github.com/chihosin/coppertoys/blob/main/examples/README.md#reuse-layout-rules-before-placement), lock connectors and mounting holes, then [preview the change](https://coppertoys.chihosin.ink/docs/design/#preview-a-candidate). |
-| Which traces need a closer look? | [Draw individual layers and check trace angles](https://coppertoys.chihosin.ink/docs/inspection/). Compare alternatives with [RF or thermal simulations](https://coppertoys.chihosin.ink/docs/simulation/). |
+| Which traces need a closer look? | [Screen routing, copper and editable legends](docs/sdk/pcb-inspection.md#review-a-board-during-design) with `coppertoys pcb review --path "$MANIFEST"`. [Draw individual layers and check trace angles](https://coppertoys.chihosin.ink/docs/inspection/). Compare alternatives with [RF or thermal simulations](https://coppertoys.chihosin.ink/docs/simulation/). |
 | Do the files match the board I want to order? | [Verify Gerbers and drills](https://coppertoys.chihosin.ink/docs/fabrication/), then review the [assembly tables](https://github.com/chihosin/coppertoys/blob/main/docs/Assembly.md) and [3D model](https://coppertoys.chihosin.ink/docs/fabrication/#3d-preview). |
 
 ## Install

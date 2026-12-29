@@ -27,7 +27,14 @@
     "fewer-signal-layer-changes",
     "smaller-area-if-outline-is-variable"
   ],
+  "routingPreferences": {
+    "preferCenteredPadEntry": true,
+    "avoidUnnecessaryBends": true,
+    "avoidAcuteCopperCorners": true,
+    "reviewCoveredTracks": true
+  },
   "silkscreen": {
+    "editableText": true,
     "fontFamily": "JetBrains Mono",
     "fontWeight": 700,
     "readingSide": "mounted-side"
