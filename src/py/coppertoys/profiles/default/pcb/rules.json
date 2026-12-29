@@ -1,0 +1,20 @@
+{
+  "format": "easyeda.layout-rules.v1",
+  "minimumAnnularRingMil": 3,
+  "defaults": {
+    "track_min_mil": 5,
+    "track_mil": 5,
+    "track_clearance_mil": 6,
+    "pour_clearance_mil": 6,
+    "via_min_outer_mil": 18,
+    "via_min_drill_mil": 12,
+    "via_outer_mil": 18,
+    "via_drill_mil": 12,
+    "smd_connection": "DIRECT",
+    "smd_gap_mil": 10,
+    "smd_spoke_mil": 10,
+    "pth_connection": "DIVERGENCE",
+    "pth_gap_mil": 10,
+    "pth_spoke_mil": 10
+  }
+}

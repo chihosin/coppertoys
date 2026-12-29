@@ -1,0 +1,49 @@
+{
+  "format": "easyeda.pcb-intent.v1",
+  "outline": "preserve-existing",
+  "layerRolesTopToBottom": [
+    "components-and-signals",
+    "ground-reference",
+    "power",
+    "signals-and-ground"
+  ],
+  "layoutPreferences": {
+    "priority": "compact",
+    "powerDistribution": "copper",
+    "assemblySides": 1,
+    "passivePackages": [
+      "0402",
+      "0201"
+    ]
+  },
+  "silkscreen": {
+    "fontFamily": "JetBrains Mono",
+    "fontWeight": 700,
+    "readingSide": "mounted-side"
+  },
+  "specialNets": {
+    "RF_ANT": {
+      "kind": "rf",
+      "impedanceOhm": 50
+    },
+    "USB_P": {
+      "kind": "differential",
+      "impedanceOhm": 90
+    },
+    "USB_N": {
+      "kind": "differential",
+      "impedanceOhm": 90
+    },
+    "VCC": {
+      "kind": "power"
+    },
+    "SW": {
+      "kind": "switch"
+    }
+  },
+  "requiresProjectRules": [],
+  "rankFeasibleLayoutsBy": [
+    "smaller-area-if-outline-is-variable",
+    "fewer-signal-layer-changes"
+  ]
+}

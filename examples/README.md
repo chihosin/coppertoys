@@ -14,7 +14,7 @@
 
 ## Start a styled schematic
 
-Create the first project directly with the built-in style. To customize the next project, initialize the two starter files and edit the colors in DESIGN.md or native sizes in easyeda/schematic.json. The second project picks up the local settings. Use the `profile` extra for this step.
+Create the first project directly with the built-in style. To customize the next project, initialize the three schematic starter files and edit the colors in DESIGN.md or native sizes in easyeda/schematic.json. The second project picks up the local settings. Use the `profile` extra for this step.
 
 ```sh
 WORKSPACE="$(mktemp -d)"
@@ -90,6 +90,18 @@ print(preview["holes"])
 ```
 
 To create a checked copy, pass the same arguments plus `destination=Path("paired")` and `client=Client()` from `coppertoys`. Review the returned status and native receipt before using the new manifest.
+
+## Plan a PCB before placement
+
+Use a closed single-board folder project and a fresh directory outside it. The [compact four-layer example](design-profile/variants/compact-pcb/DESIGN.md) shows editable targets with synthetic RF and USB exceptions. The [board export example](design-profile/DESIGN.md) remains review-only.
+
+```sh
+ctc profile plan --path "$TARGET"
+ctc profile plan --path "$TARGET" --profile examples/design-profile/variants/compact-pcb/DESIGN.md --out "$DRAFT" --json
+ctc profile lint "$DRAFT/DESIGN.md"
+```
+
+Omit `--profile` to use project settings or generate a starter. Use `ctc profile init "$NEW_WORKSPACE" --pcb --layers 2 --priority debug` to seed both styles before creating a project. See [PCB decisions and evidence](../src/py/coppertoys/skills/coppertoys/references/layout-rules.md) for native review, confirmation and verification.
 
 ## Review design profiles
 

@@ -12,17 +12,34 @@ from ..schematic_language import captions, language_tag
 from .document import _tokens, load_profile
 from .layout import DEFAULT as _DEFAULT
 from .layout import LAYOUT, resolve_layout
+from .pcb import links, preset
 
 _SCHEMATIC = "easyeda/schematic.json"
 
 
-def init_profile(directory: Path | str, *, language: str | None = None) -> Path:
-    """Seed a workspace with the editable schematic starter. Never replace a file."""
+def init_profile(
+    directory: Path | str,
+    *,
+    language: str | None = None,
+    pcb: bool = False,
+    layers: int | None = None,
+    priority: str | None = None,
+) -> Path:
+    """Seed a workspace with schematic and optional PCB starters. Never replace a file."""
     if language is not None:
         language_tag(language)
     root = Path(directory)
     folder = root / "easyeda"
-    paths = (root / _SCHEMATIC, root / LAYOUT, root / "DESIGN.md")
+    targets = (
+        preset(layers if layers is not None else 2, priority or "compact")
+        if pcb or layers is not None or priority is not None
+        else {}
+    )
+    assets = {
+        folder / f"{role}.json": (json.dumps(doc, indent=2) + "\n").encode()
+        for role, doc in targets.items()
+    }
+    paths = (root / _SCHEMATIC, root / LAYOUT, *assets, root / "DESIGN.md")
     if (
         root.is_symlink()
         or folder.is_symlink()
@@ -39,7 +56,9 @@ def init_profile(directory: Path | str, *, language: str | None = None) -> Path:
                 path.mkdir()
                 created.append(path)
         for path in paths:
-            data = (_DEFAULT / path.relative_to(root)).read_bytes()
+            data = assets.get(path) or (_DEFAULT / path.relative_to(root)).read_bytes()
+            if targets and path == paths[-1]:
+                data += links(targets).encode()
             if language is not None and path == root / _SCHEMATIC:
                 schema = json.loads(data)
                 schema["language"] = language

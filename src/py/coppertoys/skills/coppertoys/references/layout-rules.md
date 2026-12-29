@@ -2,10 +2,32 @@
 
 Use this step for placement design, including a new search after material changes. Read-only inspections can proceed immediately.
 
-1. Check the user's instructions and the project's selected profile. Accept an explicit choice for this board. If the choice is open, offer a personal file, a rules-only export from an authorized project, or the target defaults with proposed changes. Keep donor geometry and design-specific decisions out of the new design. Respect reference restrictions. Prefer a supplied file when access to a previous design is restricted.
-2. Read the closed project's defaults and exceptions. Compare against the intended fabrication process, copper weights, stackup, hole limits, fixed components and mechanical envelope. A template name alone cannot establish the effective rules.
-3. Present one short confirmation in mil. Give the source, proposed changes, retained exceptions and any conflicts. Ask for the unresolved choices together, then wait before generating placements. Continue independent evidence gathering. Reuse prior explicit approval for the same scope. Never promote an example, process minimum or previous board to a personal preference.
-4. Import approved changes on a new copy. Verify Pro's reopened defaults, board and stackup before planning. If retaining the current rules, record the decision and baseline digest directly. Revisit only decisions affected by changed inputs. Repeat affected placement and escape checks after a rule change.
+Respect explicit decisions for this board, including delegated choices. Use a selected profile or authorized personal rules first. Offer a proposal for the gaps. A user may accept, adjust, provide settings or delegate a choice. Bundle unresolved tradeoffs into one short question in the user's language. Do not require the user to edit JSON, copy IDs or select an algorithm. Revisit only affected decisions when inputs change.
+
+## Prepare the proposal
+
+Keep profiles and private scratch files outside every EPRJ3 folder. With a closed single-board project and the [desktop safeguards](../SKILL.md#verify-on-a-copy), compare against Pro. Without the client, omit `--native` and `--work-dir` and report missing readback. The saved layer count alone cannot establish effective rules.
+
+```sh
+ctc profile plan --path "$TARGET" --native --work-dir "$WORK" --out "$DRAFT" --json
+```
+
+Use `--profile "$PROFILE"` for a selected DESIGN.md. Otherwise the planner reads `<manifest-stem>.design/DESIGN.md` beside the project directory, then DESIGN.md in that workspace. It fills unspecified scopes from the starter. Use `--layers 2|4` and `--priority compact|debug` for open choices. A personal export belongs in `profile diff` or the rules-only workflow below. Never silently replace an invalid profile or use a donor's board geometry. An editable draft can be revised in its own directory. Re-run planning with the edited profile before recording a decision.
+
+- Explain the proposed process, thickness, layer roles and copper weights. The compact JLC FR-4 starter favors coupon-compatible options. Check [current process limits](https://www.jlc.com/portal/vtechnology.html) and [order terms](https://www.jlc.com/portal/server_guide_65083.html). A price, coupon qualification, vendor stack ID and controlled impedance service all need independent evidence.
+- A blank board with apparent RF nets can benefit from four layers and a continuous reference. Compare two layers for cost. Confirm the actual stack and dielectric dimensions before dimensioning RF or USB. Names are hints. Check the chip and circuit, connector, antenna, matching, switching node and return paths. Put confirmed exceptions in `pcb.json` under `specialNets`. Never apply the ordinary width to every net.
+- The starter prefers compact placement, single-side assembly and power copper where appropriate. Keep high-current loops short, constrain switch-node copper and verify current capacity, thermals and return paths. More probe access can take priority. These preferences allow other solutions with suitable evidence.
+- Show the consequential Pro differences, including any current minimum that would reject the proposal. Preserve retained clearances, net, pair and region assignments. Leave unresolved coverage visible. If approval is pending, deliver the draft and continue independent work without generating placements.
+
+## Record and verify
+
+After the user chooses or authorizes the decision, record it with the same readback mode and current review ID. This is optional when the project already records the decision.
+
+```sh
+ctc profile plan --path "$TARGET" --profile "$DRAFT/DESIGN.md" --native --work-dir "$WORK" --approve "$REVIEW_ID" --out "$DECIDED" --json
+```
+
+The new directory contains DESIGN.md and linked files. Reuse the profile on subsequent reviews. A recorded decision covers design intent only. It grants no editing permission and does not change Pro. With separate permission, transfer supported defaults to a fresh copy using the reviewed import below. Reopen it and verify defaults, scoped rules and physical stack before relying on them. Run affected placement, escape, copper and return-path checks again after changes. For findings and ranking use [measured candidates](design-profiles.md#review-sheets-or-measured-alternatives).
 
 ## Confirmation checklist
 
@@ -42,7 +64,9 @@ Use the target manifest and the selected file for preview. With no file, omit th
 ```python
 client = Client()
 project = Project.read(manifest)
-profile = LayoutRules(**decode(Path(profile_path).read_bytes()))
+from coppertoys.profiles import read_defaults
+
+profile = LayoutRules(**read_defaults(decode(Path(profile_path).read_bytes())))
 review = review_layout_rules(client, project, profile)
 print(review["changes"], review["via_ring_mil"], review["net_overrides"])
 print(review["stackup"], review["limits_mil"], review["retained_clearances_mil"])

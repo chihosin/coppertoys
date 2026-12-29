@@ -1,0 +1,17 @@
+{
+  "format": "easyeda.stackup-target.v1",
+  "manufacturer": "JLC",
+  "service": "coupon-preferred",
+  "material": "FR-4",
+  "thicknessMm": 1.6,
+  "copperOz": [
+    1,
+    0.5,
+    0.5,
+    1
+  ],
+  "solderMask": "green",
+  "finish": "OSP",
+  "controlledImpedance": false,
+  "stackId": null
+}

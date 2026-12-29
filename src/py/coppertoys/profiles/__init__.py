@@ -4,6 +4,7 @@ from .board import BoardExport, export_profile
 from .creation import SchematicStyle, init_profile, schematic_style
 from .document import Profile, load_profile
 from .intent import check_intent
+from .planning import plan_pcb
 from .review import read_defaults, review_profile
 
 __all__ = [
@@ -15,6 +16,7 @@ __all__ = [
     "export_profile",
     "init_profile",
     "load_profile",
+    "plan_pcb",
     "read_defaults",
     "review_profile",
     "schematic_style",

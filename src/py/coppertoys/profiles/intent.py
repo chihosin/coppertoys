@@ -9,6 +9,7 @@ from ..eprj3 import Project, digest, inventory
 from ..pcb_rules import _region_ids, _region_index, inspect_rules
 from ..stackup import MIL, copper_ids
 from .document import load_profile
+from .pcb import TARGETS, process_review
 from .references import Inputs, fingerprint
 
 _METRICS = {
@@ -16,6 +17,7 @@ _METRICS = {
     "shorter-length-below-preferred-width": ("narrowMm", 1),
     "fewer-signal-layer-changes": ("layerChanges", 1),
     "smaller-area-if-outline-is-variable": ("areaMm2", 1),
+    "more-accessible-test-points": ("accessibleTestPoints", -1),
     "larger-electrical-margin": ("electricalMargin", -1),
 }
 _PROOFS = (
@@ -60,7 +62,7 @@ def _route(route, report, layers, signal, failures, missing, preferences):
         _check_width(
             pair["rule"], layer, width, "differential pair width", failures, missing
         )
-    if _number(width):
+    if signal and _number(width):
         if route.get("escape") is True:
             if width < signal["escapeWidthMil"]:
                 failures.append("escape width")
@@ -96,6 +98,70 @@ def _route(route, report, layers, signal, failures, missing, preferences):
             missing.append(key)
 
 
+def _measured_targets(item, policy, targets, layers, failures, missing, preferences):
+    rules = targets.get("rules")
+    stack = targets.get("stackup")
+    if stack and len(layers) != len(stack["copperOz"]):
+        failures.append("stack layer count")
+    for role in targets:
+        proof = item.get("verified", {}).get(role)
+        if proof is not True:
+            (failures if proof is False else missing).append(role)
+    prefs = policy.get("layoutPreferences", {})
+    actual = item.get("measurements", {})
+    for name in ("powerDistribution", "assemblySides"):
+        if name in prefs and name in actual and prefs[name] != actual[name]:
+            preferences.append(name)
+    if "passivePackages" in prefs and set(actual.get("passivePackages", [])) - set(
+        prefs["passivePackages"]
+    ):
+        preferences.append("passivePackages")
+    special = policy.get("specialNets", {})
+    seen = set()
+    for route in item.get("routes", []):
+        name = route.get("net")
+        if not isinstance(name, str):
+            continue
+        seen.add(name)
+        spec = special.get(name, {})
+        proof = route.get("verified", {})
+        if "impedanceOhm" in spec and proof.get("impedanceOhm") != spec["impedanceOhm"]:
+            (failures if "impedanceOhm" in proof else missing).append(
+                f"{name} impedance target"
+            )
+        if (
+            "minimumWidthMil" in spec
+            and _number(route.get("widthMil"))
+            and route["widthMil"] < spec["minimumWidthMil"]
+        ):
+            failures.append(f"{name} minimum width")
+        if not rules:
+            continue
+        defaults = rules["defaults"]
+        for field, key in (
+            ("widthMil", "track_min_mil"),
+            ("trackClearanceMil", "track_clearance_mil"),
+            ("pourClearanceMil", "pour_clearance_mil"),
+        ):
+            if not _number(route.get(field)):
+                missing.append(field)
+            elif route[field] < defaults[key]:
+                failures.append(f"project {field}")
+        via = route.get("via")
+        if via and all(_number(via.get(k)) for k in ("outerMil", "drillMil")):
+            outer, drill = via["outerMil"], via["drillMil"]
+            if (
+                outer < defaults["via_min_outer_mil"]
+                or drill < defaults["via_min_drill_mil"]
+            ):
+                failures.append("project via minimum")
+            if (outer - drill) / 2 < rules["minimumAnnularRingMil"]:
+                failures.append("project annular ring")
+            if (outer, drill) != (defaults["via_outer_mil"], defaults["via_drill_mil"]):
+                preferences.append("preferred via size")
+    missing.extend(f"special net {name}" for name in special.keys() - seen)
+
+
 def check_intent(path, manifest, facts):
     """Read project-script measurements. Never infer integrity from layer names."""
     profile = load_profile(path)
@@ -104,6 +170,12 @@ def check_intent(path, manifest, facts):
     policy = data["files"].get("pcb")
     if not policy:
         raise ValueError("Select a profile with pcb.json")
+    targets = {
+        k: data["files"][k]
+        for k, v in TARGETS.items()
+        if data["files"].get(k, {}).get("format") == v
+    }
+    conflicts = process_review(targets)[0] if len(targets) == len(TARGETS) else []
     inputs = None
     if not isinstance(facts, dict):
         source = Path(facts)
@@ -136,7 +208,8 @@ def check_intent(path, manifest, facts):
         name = item.get("name")
         if not isinstance(name, str) or not name or name in results:
             raise ValueError("Expected unique candidate names")
-        failures, missing, preferences = [], [], []
+        failures, missing, preferences = list(conflicts), [], []
+        _measured_targets(item, policy, targets, layers, failures, missing, preferences)
         if "layerRolesTopToBottom" in policy and len(
             policy["layerRolesTopToBottom"]
         ) != len(layers):
@@ -199,7 +272,9 @@ def check_intent(path, manifest, facts):
                 route,
                 report,
                 layers,
-                policy["ordinarySignal"],
+                None
+                if net in policy.get("specialNets", {})
+                else policy["ordinarySignal"],
                 failures,
                 missing,
                 preferences,

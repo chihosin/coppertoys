@@ -1,0 +1,11 @@
+# Orbit radio board
+
+Prefer compact placement with access to programming and power test points. Keep a continuous ground reference under the USB pair and RF feed. Use power copper where appropriate and limit the switching node area. The 90 ohm target applies across the USB pair. Confirm the vendor stack and all special net names before use.
+
+## PCB design targets
+
+- `@easyeda/pcb.json`
+- `@easyeda/rules.json`
+- `@easyeda/stackup.json`
+
+These are design targets. Verify the effective project rules, physical stack and order options separately.

@@ -51,9 +51,13 @@ Use a code span such as `@easyeda/schematic.json`. Each basename identifies a si
 | --- | --- | --- |
 | schematic.json | easyeda.schematic-style.v1 | Component styles, native sizes, section order and page preferences |
 | schematic-layout.json | easyeda.schematic-layout.v1 | Header and table geometry, rules, section grid and label placement |
-| pcb.json | easyeda.pcb-intent.v1 | Width preferences, layer roles, silkscreen and ranking order |
+| pcb.json | easyeda.pcb-intent.v1 | Layout preferences, layer roles, special nets, silkscreen and ranking order |
+| rules.json | easyeda.layout-rules.v1 | Fourteen editable ordinary defaults and minimum radial annulus |
+| stackup.json | easyeda.stackup-target.v1 | Fabrication choices, copper weights, optional vendor stack ID and dielectric data |
 | rules.json | easyeda.rules.v1 | Portable definitions and explicit assignment coverage |
 | stackup.json | easyeda.stackup.v1 | Observed layer order and separate physical coverage |
+
+Use [PCB planning](layout-rules.md) for editable targets. The last two formats in the table are read-only captures. Choose one format per role. A native export preserves evidence and cannot become an editable target by changing its format string.
 
 ## Compare closed boards
 
@@ -79,6 +83,8 @@ For `profiles.check_sheets`, an optional role map can identify free text, for ex
 
 For `profiles.check_intent`, supply the saved project digest, a boolean `adjustableOutline` and named `candidates`. Each candidate needs measured `routes`, `measurements` for the selected ranking keys and `verified` evidence for fixed connectors, mounting holes, keepouts, fabrication, power integrity, return paths, component holes and any additional project constraints. Verify a fixed outline explicitly. Each route specifies net, layer ID, regions, widthMil and any peer, escape, restoration or through-via measurements. Use region IDs or unique names. Ambiguous regions prevent ranking. A declared differential pair must satisfy both its layer-specific width limits and the ordinary track limits, even when pair checks were marked verified. Span endpoints are copper IDs. Outer and drill sizes are diameters in mil. The project script owns measurement quality. Do not infer return continuity from a layer name or assign good scores to missing evidence.
 
+For editable PCB targets include candidate `verified.rules` and `verified.stackup` from independent checks of effective rules and the selected stack. For each route report `trackClearanceMil` and `pourClearanceMil` as minimum measured different-net gaps. Cover every declared special net. A route’s `verified.impedanceOhm` names the target independently verified within the project's tolerance. Provide `measurements.layerChanges` and, for debug priority, `accessibleTestPoints`. Optional measurements `powerDistribution`, `assemblySides` and `passivePackages` report preferences without excluding feasible layouts. Unknown evidence never establishes compliance.
+
 Report hard constraints, preferences, source locations, exclusions, missing evidence and the decisions left for review. Preserve the board outline unless both the policy and measurements permit area ranking. No operation here starts a router, changes a project or qualifies fabrication. Stop a redraw when PCB evidence is incomplete. Review commands never apply styles to existing projects.
 
-For automation use `--json`. Exit 0 means valid input or complete compliance in the requested scope. Exit 1 indicates execution failure, 2 invalid input, 3 differences and 4 incomplete coverage. An incomplete report can still contain useful differences or newly written review files. Inspect them before repeating a command.
+For automation use `--json`. Planning returns 0 for a proposed or confirmed design brief and 3 for conflicting targets. Other commands return 0 for valid input or complete compliance in the requested scope. Exit 1 indicates execution failure, 2 invalid input, 3 differences and 4 incomplete coverage. An incomplete report can still contain useful differences or newly written review files. Inspect them before repeating a command.

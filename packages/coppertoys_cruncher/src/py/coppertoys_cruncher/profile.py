@@ -7,12 +7,13 @@ from pathlib import Path
 def register(commands):
     group = commands.add_parser(
         "profile",
-        help="Create a schematic starter or review a local design profile.",
+        help="Plan PCB rules, create starters and review local design profiles.",
         allow_abbrev=False,
     )
     actions = group.add_subparsers(dest="operation", required=True)
     for name, description in {
-        "init": "Create DESIGN.md, easyeda/schematic.json and easyeda/schematic-layout.json without replacing files.",
+        "init": "Create a schematic starter with optional PCB targets without replacing files.",
+        "plan": "Review PCB targets before placement. No project changes.",
         "lint": "Resolve one DESIGN.md and its local references.",
         "export": "Capture a board on a new HALF_OFFLINE copy. Preview by default.",
         "diff": "Compare a board bundle or DESIGN.md with a board copy.",
@@ -22,19 +23,55 @@ def register(commands):
             name, help=description, description=description, allow_abbrev=False
         )
         cmd.add_argument("--json", action="store_true", help="Print compact JSON.")
+        if name in ("init", "plan"):
+            cmd.add_argument(
+                "--layers",
+                type=int,
+                choices=(2, 4),
+                help="Choose starter layers for an unspecified stack.",
+            )
+            cmd.add_argument(
+                "--priority",
+                choices=("compact", "debug"),
+                help="Choose starter placement preferences.",
+            )
         if name == "init":
+            cmd.add_argument(
+                "--pcb",
+                action="store_true",
+                help="Include PCB targets. Implied by --layers or --priority.",
+            )
             cmd.add_argument(
                 "--language", help="Preferred schematic language tag. Defaults to en."
             )
             cmd.add_argument("directory", type=Path, nargs="?", default=Path("."))
             continue
-        if name != "export":
+        if name == "plan":
+            cmd.add_argument(
+                "--profile", type=Path, help="Override automatic DESIGN.md selection."
+            )
+            cmd.add_argument(
+                "--native",
+                action="store_true",
+                help="Read Pro defaults on a fresh HALF_OFFLINE copy.",
+            )
+            cmd.add_argument(
+                "--out",
+                type=Path,
+                help="Save a new editable profile outside the project.",
+            )
+            cmd.add_argument(
+                "--approve",
+                metavar="REVIEW_ID",
+                help="Record a user decision in --out. Grants no native write permission.",
+            )
+        elif name != "export":
             cmd.add_argument("profile", type=Path)
         if name != "lint":
             cmd.add_argument(
                 "--path", required=True, type=Path, help="Closed .eprj3 manifest."
             )
-        if name in ("export", "diff"):
+        if name in ("export", "diff", "plan"):
             cmd.add_argument("--client", type=Path)
             cmd.add_argument("--work-dir", type=Path)
         if name == "export":
@@ -56,8 +93,30 @@ def _run(args):
     from coppertoys import profiles
 
     if args.operation == "init":
-        path = profiles.init_profile(args.directory, language=args.language)
+        path = profiles.init_profile(
+            args.directory,
+            language=args.language,
+            pcb=args.pcb,
+            layers=args.layers,
+            priority=args.priority,
+        )
         return {"status": "created", "output": str(path)}
+    if args.operation == "plan":
+        from coppertoys import Client
+
+        if not args.native and (args.client or args.work_dir):
+            raise ValueError("--client and --work-dir require --native")
+        return profiles.plan_pcb(
+            args.path,
+            profile=args.profile,
+            layers=args.layers,
+            priority=args.priority,
+            native=args.native,
+            client=Client(args.client) if args.native else None,
+            workspace=args.work_dir,
+            destination=args.out,
+            approved=args.approve,
+        )
     if args.operation == "lint":
         profile = profiles.load_profile(args.profile)
         data = profile.data
@@ -97,6 +156,24 @@ def _summary(report):
     for name in ("digest", "review_id", "output", "nativeFidelity"):
         if name in report:
             yield f"  {name}  {report[name]}"
+    if report.get("operation") == "plan":
+        docs = report["proposed"]
+        s = docs["stackup"]
+        r = docs["rules"]["defaults"]
+        p = docs["pcb"]["layoutPreferences"]
+        yield f"  {report['readback']}  {report['current']['layers']} layers  {report['profile'] or 'CopperToys starter'}"
+        yield f"  {s['manufacturer']}  {s['service']}  {s['material']}  {s['thicknessMm']} mm  {len(s['copperOz'])} layers  {s['copperOz']} oz  {s['solderMask']}  {s['finish']}"
+        yield "  " + " / ".join(docs["pcb"]["layerRolesTopToBottom"])
+        yield f"  {p['priority']}  power via {p['powerDistribution']}  {p['assemblySides']} assembly side(s)  {' '.join(p['passivePackages'])}"
+        yield f"  Signal min/preferred {r['track_min_mil']}/{r['track_mil']} mil  gaps track/pour {r['track_clearance_mil']}/{r['pour_clearance_mil']} mil"
+        yield f"  Via OD/drill min {r['via_min_outer_mil']}/{r['via_min_drill_mil']} preferred {r['via_outer_mil']}/{r['via_drill_mil']} mil  ring min {docs['rules']['minimumAnnularRingMil']} mil"
+        for pad in ("smd", "pth"):
+            yield f"  {pad.upper()} {r[pad + '_connection']}  thermal gap/spoke {r[pad + '_gap_mil']}/{r[pad + '_spoke_mil']} mil"
+        for kind, nets in report["hints"].items():
+            yield f"  Review {kind}  {', '.join(nets)}"
+        for name, spec in docs["pcb"].get("specialNets", {}).items():
+            yield f"  Exception {name}  {spec}"
+        yield "  Design intent only. No native changes or fabrication approval."
     for key, group in report.get("tokens", {}).items():
         if isinstance(group, dict):
             yield f"  {key}  {len(group)}"
@@ -133,7 +210,7 @@ def _summary(report):
         yield "  Ranking  " + (
             " > ".join(report["ranking"]) or "No eligible candidates"
         )
-    for key in ("issues", "unsupported", "blocked", "warnings"):
+    for key in ("issues", "unsupported", "blocked", "warnings", "pending", "conflicts"):
         for reason in report.get(key, []):
             yield f"  {key}  {reason}"
     if "reason" in report:
@@ -147,6 +224,9 @@ def dispatch(args):
         report = _run(args)
         code = {
             "created": 0,
+            "confirmed": 0,
+            "proposed": 0,
+            "conflict": 3,
             "valid": 0,
             "compliant": 0,
             "complete": 0,

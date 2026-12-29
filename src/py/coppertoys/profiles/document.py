@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..drawing_assets import Brand, read_brand
 from ..schematic_language import captions
+from .pcb import TARGETS, resolve_targets, validate_preferences, validate_target
 from .references import Inputs
 
 ROLES = {
@@ -358,6 +359,9 @@ def validate_title_block(fields):
 def _eda(role, data, warnings):
     fmt = "easyeda." + FORMATS[role]
     tag = data.get("format")
+    if role in TARGETS and tag == TARGETS[role]:
+        validate_target(role, data)
+        return
     if tag != fmt + ".v1":
         if tag == fmt + ".draft-1" or (tag is None and role in ("rules", "stackup")):
             warnings.append(f"{role}: draft, review only")
@@ -405,17 +409,20 @@ def _eda(role, data, warnings):
             ):
                 raise ValueError(f"Invalid schematic role {name}")
     elif role == "pcb":
-        signal = data.get("ordinarySignal")
-        if not isinstance(signal, dict) or any(
-            type(signal.get(k)) not in (int, float) or signal[k] <= 0
-            for k in ("preferredWidthMil", "escapeWidthMil")
-        ):
-            raise ValueError("Invalid ordinarySignal widths")
-        if (
-            signal["escapeWidthMil"] > signal["preferredWidthMil"]
-            or type(signal.get("restorePreferredWidthAfterEscape", True)) is not bool
-        ):
-            raise ValueError("Invalid signal escape policy")
+        validate_preferences(data)
+        if "ordinarySignal" in data:
+            signal = data.get("ordinarySignal")
+            if not isinstance(signal, dict) or any(
+                type(signal.get(k)) not in (int, float) or signal[k] <= 0
+                for k in ("preferredWidthMil", "escapeWidthMil")
+            ):
+                raise ValueError("Invalid ordinarySignal widths")
+            if (
+                signal["escapeWidthMil"] > signal["preferredWidthMil"]
+                or type(signal.get("restorePreferredWidthAfterEscape", True))
+                is not bool
+            ):
+                raise ValueError("Invalid signal escape policy")
         if data.get("outline", "preserve-existing") not in (
             "preserve-existing",
             "variable",
@@ -512,6 +519,7 @@ def load_profile(path):
                 raise ValueError(f"{name}: {exc}") from exc
             files[role] = data
             sources[role] = {"file": name, "lines": [n for n, f in citations]}
+    resolve_targets(files)
     for role, entry in files.get("schematic", {}).get("roles", {}).items():
         if entry["component"] not in tokens.get("components", {}):
             raise ValueError(f"Unknown component for {role}: {entry['component']}")

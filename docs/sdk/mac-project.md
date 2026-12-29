@@ -67,7 +67,7 @@ project.write_project()
 (workspace / "power.svg").write_text(page.draw_page().svg, encoding="utf-8")
 ```
 
-`profiles.init_profile` creates three editable files without replacing existing files. Use a workspace outside any EPRJ3 directory. The [branded example](../../examples/design-profile/DESIGN.md) also shows synthetic board settings for explicit review.
+By default `profiles.init_profile` creates three editable files without replacing existing files. Use a workspace outside any EPRJ3 directory. The [branded example](../../examples/design-profile/DESIGN.md) also shows synthetic board settings for explicit review.
 
 ### Declarative sheet layout
 
@@ -123,6 +123,16 @@ Brand mark `@assets/brand.svg`
 The basename must be `brand.svg`. Use a path relative to the document, without parent traversal, symlinks, remote URLs or fragments. An unreferenced file has no effect. The [example](../../examples/design-profile/DESIGN.md) includes a [CopperToys print logo](../../examples/design-profile/brand.svg). The starter has no active reference.
 
 Use an SVG of at most 1 MiB with a positive viewBox. Use paths, polygons, polylines, rectangles, circles, ellipses, lines, groups, simple fills and strokes, and geometric transforms. Outline text, expand references and remove active content, external assets, effects, gradients and responsive styles. Invalid marks stop profile loading. `ctc profile lint` reports the selected path and content digest. Creation embeds a static copy in the frame on every new sheet. Changing the file later affects future projects only. The company field and brand graphic are independent.
+
+## PCB targets before placement
+
+Use `profiles.init_profile(workspace, pcb=True, layers=4, priority="compact")` for a combined starter. For an existing project use `profiles.plan_pcb(manifest)` to preview, or pass `destination=new_folder` to save a separate draft. The source is an explicit `profile=` Markdown file, the sibling `<manifest-stem>.design/DESIGN.md`, or the workspace DESIGN.md, in order. The built-in targets fill gaps. Selecting `native=True` reads Pro defaults on a disposable HALF_OFFLINE copy. Check `current`, `protected`, `changes`, `pending` and `conflicts`. A matching `approved=review_id` records an explicit decision in a new output. Readback mode, board identity, project digest, proposed settings and observed rules are part of the review. No planning call edits a project.
+
+- `easyeda/pcb.json` holds layer roles, assembly and copper preferences, silkscreen, optional ordinary width preferences, special nets and ranking. `compact` favors smaller area only for adjustable outlines. `debug` rewards accessible test points. Both prioritize feasibility.
+- `easyeda/rules.json` supplies all fourteen `LayoutRules` defaults in mil and the minimum radial ring. The ordinary width policy inherits preferred and minimum widths unless explicitly provided. Existing selectors and component holes need separate checks.
+- `easyeda/stackup.json` describes manufacturing intent. Layer count comes from `copperOz`. Optional `stackId` and `dielectrics` entries with `thicknessMm` and `er` describe the chosen vendor stack. The partial JLC process checks cannot establish coupon eligibility or physical stack compliance.
+
+See the [editable example](../../examples/design-profile/variants/compact-pcb/DESIGN.md), [confirmation workflow](../../src/py/coppertoys/skills/coppertoys/references/layout-rules.md) and [candidate measurements](../../src/py/coppertoys/skills/coppertoys/references/design-profiles.md#review-sheets-or-measured-alternatives).
 
 ## Project and design interfaces
 

@@ -14,6 +14,7 @@ from .apply import rule_blockers
 from .board import _observed
 from .capture import capture_board
 from .document import load_profile
+from .pcb import TARGETS, validate_target
 from .physical import physical_blockers
 from .references import fingerprint
 
@@ -48,6 +49,9 @@ def read_defaults(value):
     """Distinguish a legacy LayoutRules projection from a native configuration."""
     from ..layout_rules import LayoutRules
 
+    if value.get("format") == TARGETS["rules"]:
+        validate_target("rules", value)
+        return asdict(LayoutRules(**value["defaults"]))
     if "configuration" in value:
         return asdict(_default_rules(value["configuration"])[0])
     if value.get("format") == "easyeda.rules.v1":
@@ -136,7 +140,7 @@ def _split_defaults(configuration):
     return asdict(profile), remaining
 
 
-def _compare_rules(source, target, changes, unknown, protected):
+def _protect_scopes(source, target, unknown, protected):
     if target.unmatched_nets:
         protected["saved_only"] = list(target.unmatched_nets)
     for key in ("net", "net_by_net", "region"):
@@ -152,6 +156,10 @@ def _compare_rules(source, target, changes, unknown, protected):
                 if len(set(names)) != len(names):
                     unknown.append("net: duplicate target identity")
             protected[key] = rows
+
+
+def _compare_rules(source, target, changes, unknown, protected):
+    _protect_scopes(source, target, unknown, protected)
     current = target.value("configuration")
     proposal = source.get("configuration")
     if (
@@ -178,6 +186,72 @@ def _compare_rules(source, target, changes, unknown, protected):
     _compare(a, b, "defaults", changes, "mil")
 
 
+def observe_targets(target, unknown, protected, roles):
+    """Read comparable fields without treating default slots as effective net rules."""
+    current = {}
+    if "rules" in roles:
+        _protect_scopes({}, target, unknown, protected)
+        try:
+            if any(x.startswith("configuration:") for x in target.issues):
+                raise ValueError("inconsistent native configuration")
+            rules, context = _default_rules(target.value("configuration"))
+            current["defaults"] = asdict(rules)
+            current["limits_mil"] = context["limits_mil"]
+            current["retained_clearances_mil"] = context["retained_clearances_mil"]
+        except (KeyError, ValueError, TypeError, AttributeError) as error:
+            unknown.append(f"Default table: {error}")
+    if "stackup" in roles:
+        try:
+            if any(x.startswith("stackup:") for x in target.issues):
+                raise ValueError("inconsistent native layers")
+            current.update(
+                stack_measurements(Stackup.read(None, target.value("stackup")))
+            )
+        except (KeyError, ValueError, TypeError, AttributeError) as error:
+            unknown.append(f"Observed stack: {error}")
+    return current
+
+
+def stack_measurements(stack):
+    return {
+        "layers": len(stack.layers),
+        "copperMm": list(stack.copper_mm),
+        "dielectricMm": list(stack.dielectric_mm),
+        "stackThicknessMm": round(sum(stack.copper_mm) + sum(stack.dielectric_mm), 6),
+    }
+
+
+def target_changes(docs, current):
+    changes = []
+    if "rules" in docs and "defaults" in current:
+        _compare(
+            current["defaults"], docs["rules"]["defaults"], "defaults", changes, "mil"
+        )
+    if "stackup" in docs:
+        s = docs["stackup"]
+        for key, value in (
+            ("layers", len(s["copperOz"])),
+            ("stackThicknessMm", s["thicknessMm"]),
+        ):
+            if key in current:
+                _compare(
+                    current[key],
+                    value,
+                    key,
+                    changes,
+                    "mm" if key.endswith("Mm") else None,
+                )
+        if "dielectrics" in s and "dielectricMm" in current:
+            _compare(
+                current["dielectricMm"],
+                [v["thicknessMm"] for v in s["dielectrics"]],
+                "dielectricMm",
+                changes,
+                "mm",
+            )
+    return changes
+
+
 def compare_profile(profile, target):
     data = profile.data
     changes, unknown, protected = [], list(target.issues), {}
@@ -185,6 +259,20 @@ def compare_profile(profile, target):
     for role in ("rules", "stackup"):
         doc = data["files"].get(role)
         if doc is None:
+            continue
+        if doc.get("format") == TARGETS[role]:
+            current = observe_targets(target, unknown, protected, [role])
+            changes.extend(target_changes({role: doc}, current))
+            if role == "rules":
+                blocked.extend(rule_blockers(target))
+                unknown.append(
+                    "Verify annular rings and effective net and region rules separately"
+                )
+            else:
+                blocked.append("No qualified physical stack overwrite")
+                unknown.append(
+                    "Manufacturer options, copper weights and material data require separate verification"
+                )
             continue
         if "format" in doc:
             unknown.extend(

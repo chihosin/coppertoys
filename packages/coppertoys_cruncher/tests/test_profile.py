@@ -157,3 +157,50 @@ def test_template_metadata_updates_visible_styled_fields(tmp_path, capsys):
     svg = page.draw_page().svg
     assert ">Lab<" in svg and ">B<" in svg
     assert EasyEDADesign.from_file(src["path"]).project.digest == src["project_sha256"]
+
+
+def test_pcb_plan(tmp_path, capsys):
+    from coppertoys import EasyEDAProject
+
+    project = EasyEDAProject.create("Orbit", tmp_path / "Orbit")
+    project.add_schematic()
+    project.add_pcb()
+    path = project.write_project().project_file
+    assert (
+        main(
+            [
+                "profile",
+                "init",
+                str(tmp_path),
+                "--pcb",
+                "--layers",
+                "4",
+                "--priority",
+                "debug",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    args = ["profile", "plan", "--path", str(path)]
+    assert main(args) == 0
+    text = capsys.readouterr().out
+    assert "4 layers" in text and "debug" in text and "18/12" in text
+    assert main([*args, "--json"]) == 0
+    d = json.loads(capsys.readouterr().out)
+    assert d["status"] == "proposed" and d["readback"] == "saved"
+    assert (
+        main(
+            [
+                *args,
+                "--json",
+                "--approve",
+                d["review_id"],
+                "--out",
+                str(tmp_path / "accepted"),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["status"] == "confirmed"
+    assert main([*args, "--layers", "2"]) == 2
