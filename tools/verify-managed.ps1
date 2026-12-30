@@ -36,6 +36,8 @@ try {
     if ($LASTEXITCODE) { throw 'Python imports failed' }
     & $exe skill install
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$skill\SKILL.md")) { throw 'Missing Skill' }
+    $guide = Join-Path $profileDir '.agents\skills\coppertoys-help'
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$guide\SKILL.md")) { throw 'Missing help' }
     & $exe upgrade --from-dir $dist
     if ($LASTEXITCODE) { throw 'Candidate reinstallation failed' }
     $state = & $exe skill status | ConvertFrom-Json
@@ -58,6 +60,7 @@ try {
     if ((Get-ChildItem -Force -LiteralPath (Split-Path $root)) -or (Get-Item -LiteralPath $skill -ErrorAction SilentlyContinue)) {
         throw 'Incomplete removal'
     }
+    if (Get-Item -LiteralPath $guide -ErrorAction SilentlyContinue) { throw 'Help still linked' }
     if (!(Test-Path -LiteralPath "$outside\keep")) { throw 'External file removed' }
 } finally {
     $env:USERPROFILE = $prior

@@ -20,6 +20,7 @@ coppertoys feedback bug > feedback.json
 grep -q local_draft feedback.json
 coppertoys python -c 'import coppertoys, coppertoys_cruncher, coppertoys_kitherm, coppertoys_openems'
 coppertoys skill install
+test -s "$HOME/.agents/skills/coppertoys-help/SKILL.md"
 test -s "$HOME/.agents/skills/coppertoys/SKILL.md"
 if [[ ! -f "$dist/manifest.json" ]]; then
     COPPERTOYS_TEST_HOME="$HOME" coppertoys python -IB "$tools/verify_channels.py" "$dist"
@@ -27,4 +28,5 @@ fi
 coppertoys uninstall --yes
 test ! -L "$HOME/.local/bin/coppertoys"
 test ! -L "$HOME/.agents/skills/coppertoys"
+test ! -L "$HOME/.agents/skills/coppertoys-help"
 test ! -e "$HOME/.local/share/coppertoys/managed"

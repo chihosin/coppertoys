@@ -38,11 +38,17 @@ def main():
         pages.update((ROOT / folder).glob("*.md"))
     pages.update((ROOT / "docs/sdk").glob("*.md"))
     pages.update((ROOT / "engineering/plans").rglob("*.md"))
-    local = ROOT / "src/py/coppertoys/skills/coppertoys"
-    installed = Path(skill_path()).parent
-    for path in local.rglob("*.md"):
-        assert path.read_bytes() == (installed / path.relative_to(local)).read_bytes()
-        pages.add(path)
+    for name in ("coppertoys", "coppertoys-help"):
+        local = ROOT / "src/py/coppertoys/skills" / name
+        installed = skill_path(name=name).parent
+        for path in local.rglob("*"):
+            if path.suffix in {".md", ".yaml"}:
+                assert (
+                    path.read_bytes()
+                    == (installed / path.relative_to(local)).read_bytes()
+                )
+            if path.suffix == ".md":
+                pages.add(path)
     total = links = 0
     for path in sorted(pages):
         doc = path.read_text()

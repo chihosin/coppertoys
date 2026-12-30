@@ -18,7 +18,7 @@ thermal=("$dist"/coppertoys_kitherm-*.whl)
 [[ ${#em[@]} == 1 && ${#sdk[@]} == 1 && ${#workflow[@]} == 1 && ${#thermal[@]} == 1 ]]
 uv pip install --python env/bin/python --no-index "${sdk[0]}"
 env/bin/coppertoys --version
-env/bin/python -IB -c 'from coppertoys import skill_path; from pathlib import Path; assert Path(skill_path()).is_file()'
+env/bin/python -IB -c 'from coppertoys import skill_path; assert skill_path().is_file() and skill_path(name="coppertoys-help").is_file()'
 uv pip install --python env/bin/python --constraint versions.txt \
     "${sdk[0]}[design,solid,films,typeface,profile]" "${workflow[0]}" "${thermal[0]}[solver]" "${em[0]}"
 uv pip check --python env/bin/python

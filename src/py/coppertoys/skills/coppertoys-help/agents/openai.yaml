@@ -1,0 +1,6 @@
+interface:
+  display_name: "CopperToys Help"
+  short_description: "Find the next step in a PCB design"
+
+policy:
+  allow_implicit_invocation: false

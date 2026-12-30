@@ -1,6 +1,7 @@
 """User installation and Skill management. The bootstrap embeds this module verbatim."""
 
 import argparse
+import csv
 import hashlib
 import io
 import json
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http.client import HTTPException
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -21,6 +22,8 @@ from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
 NAME = "coppertoys"
+HELP = "coppertoys-help"
+SKILLS = {NAME: "skill", HELP: "skill-help"}
 REPO = "chihosin/coppertoys"
 WHEELS = {
     NAME: "[design,solid,films,typeface,profile]",
@@ -86,6 +89,11 @@ def _unlink(path):
         path.unlink()
 
 
+def _unlink_if_target(path, source):
+    if _target(path) == source:
+        _unlink(path)
+
+
 def _link(path, source):
     if _target(path) == source:
         return False
@@ -141,46 +149,92 @@ def _skills(root):
     return json.loads(record.read_text()) if record.exists() else []
 
 
+def _save_skills(root, paths):
+    record = root / "skills.json"
+    with tempfile.TemporaryDirectory(dir=root) as folder:
+        temp = Path(folder) / "skills.json"
+        temp.write_text(json.dumps(sorted(paths)))
+        temp.replace(record)
+
+
+def _entry_ready(name, entry):
+    return entry.is_file() and (
+        name != HELP or (entry.parent / "agents/openai.yaml").is_file()
+    )
+
+
+def _install_skills(folder, name, root):
+    from .client import skill_path
+
+    installed = {}
+    with ExitStack() as undo:
+        for key in (name,) if name else SKILLS:
+            path = folder / key
+            legacy = Path.home() / ".codex/skills" / key
+            if folder == Path.home() / AGENTS["codex"] and (
+                _redirected(legacy) or legacy.exists()
+            ):
+                raise ValueError(
+                    f"Review existing Codex Skill at {legacy} before linking"
+                )
+            bundle = skill_path(name=key)
+            if not _entry_ready(key, bundle):
+                raise ValueError(f"Missing bundled Skill: {key}")
+            source = root / "current" / SKILLS[key] if root else bundle.parent
+            if root and _link(source, bundle.parent):
+                undo.callback(_unlink_if_target, source, bundle.parent)
+            if _link(path, source):
+                undo.callback(_unlink_if_target, path, source)
+            installed[key] = str(path)
+        if root:
+            paths = set(_skills(root))
+            updated = paths.union(installed.values())
+            if paths != updated:
+                _save_skills(root, updated)
+        undo.pop_all()
+    result = {"path": installed[name or NAME], "status": "linked"}
+    if not name:
+        result["paths"] = installed
+    return result
+
+
 def _skill(args, root, managed):
     from .client import skill_path
 
+    name = args.name or NAME
     if args.action == "path":
-        return {"path": str(skill_path())}
+        return {"path": str(skill_path(name=name))}
     folder = args.dir or Path.home() / AGENTS[args.agent or "codex"]
-    path = folder.expanduser().absolute() / NAME
-    source = root / "current/skill" if managed else skill_path().parent
-    linked = _target(path) == source
+    folder = folder.expanduser().absolute()
+    if args.action == "install":
+        return _install_skills(folder, args.name, root if managed else None)
+
+    path = folder / name
+    bundle = skill_path(name=name)
+    source = root / "current" / SKILLS[name] if managed else bundle.parent
+    target = _target(path)
+    linked = target == source
     exists = path.exists() or _redirected(path)
     if args.action == "status":
-        state = "linked" if linked else "conflict" if exists else "absent"
-        return {"path": str(path), "status": state, "target": str(_target(path) or "")}
-    if managed:
-        record = root / "skills.json"
-        paths = set(_skills(root))
-    if args.action == "install":
-        legacy = Path.home() / ".codex/skills" / NAME
-        if path == Path.home() / AGENTS["codex"] / NAME and (
-            _redirected(legacy) or legacy.exists()
-        ):
-            raise ValueError(f"Review existing Codex Skill at {legacy} before linking")
-        _link(path, source)
-        if managed:
-            paths.add(str(path))
-    else:
         if linked:
+            linked = (
+                _entry_ready(name, bundle)
+                and (path / "SKILL.md").resolve() == bundle.resolve()
+            )
+        state = "linked" if linked else "conflict" if exists else "absent"
+        return {"path": str(path), "status": state, "target": str(target or "")}
+
+    paths = set(_skills(root)) if managed else set()
+    with ExitStack() as undo:
+        if linked and (not managed or name == NAME or str(path) in paths):
             _unlink(path)
+            undo.callback(_link, path, source)
         elif exists:
             raise ValueError(f"Unrelated Skill left untouched: {path}")
-        if managed:
-            paths.discard(str(path))
-    if managed:
-        temp = record.with_suffix(".tmp")
-        temp.write_text(json.dumps(sorted(paths)))
-        temp.replace(record)
-    return {
-        "path": str(path),
-        "status": "linked" if args.action == "install" else "absent",
-    }
+        if str(path) in paths:
+            _save_skills(root, paths - {str(path)})
+        undo.pop_all()
+    return {"path": str(path), "status": "absent"}
 
 
 def _order(label):
@@ -433,7 +487,52 @@ def _run(*command):
     subprocess.run(command, check=True, stdout=sys.stderr, env=env)
 
 
-def _verify(env, uv):
+def _verify_skills(env, prepare):
+    probe = """
+import inspect, json, sys
+from importlib.metadata import distribution
+from coppertoys import skill_path
+
+entries = {sys.argv[1]: str(skill_path())}
+if "name" in inspect.signature(skill_path).parameters:
+    entries[sys.argv[2]] = str(skill_path(name=sys.argv[2]))
+package = distribution(sys.argv[1])
+print(json.dumps([entries, str(package.locate_file("")), package.read_text("RECORD")]))
+"""
+    entries, location, record = json.loads(
+        subprocess.check_output(
+            [_executable(env, "python"), "-IB", "-c", probe, NAME, HELP]
+        )
+    )
+    if not record:
+        raise ValueError("Missing installed package RECORD")
+    declared = {}
+    for row in csv.reader(io.StringIO(record)):
+        if not row or not row[0].startswith(f"{NAME}/skills/"):
+            continue
+        file = Path(location) / row[0]
+        if not file.is_file() or not file.resolve().is_relative_to(env.resolve()):
+            raise ValueError(f"Missing or invalid bundled file: {row[0]}")
+        if file.name == "SKILL.md":
+            declared[file.parent.name] = file.resolve()
+    for name, alias in SKILLS.items():
+        link = env / alias
+        if name not in entries:
+            if name in declared or _redirected(link) or link.exists():
+                raise ValueError(f"Unexpected Skill in legacy environment: {name}")
+            continue
+        entry = Path(entries[name])
+        if declared.get(name) != entry.resolve() or not _entry_ready(name, entry):
+            raise ValueError(f"Missing or invalid bundled Skill: {name}")
+        if prepare:
+            _link(link, entry.parent)
+        elif _target(link) != entry.parent and (
+            name == NAME or _redirected(link) or link.exists()
+        ):
+            raise ValueError(f"Invalid managed Skill alias: {name}")
+
+
+def _verify(env, uv, *, prepare=False):
     python = _executable(env, "python")
     commands = {
         name: env / "commands" / f"{name}.exe" if WINDOWS else _executable(env, name)
@@ -473,8 +572,7 @@ def _verify(env, uv):
     subprocess.check_output([commands["ctc"], "version"])
     subprocess.check_output([commands["coppertoys-openems"], "--help"])
     subprocess.check_output([commands["coppertoys-kitherm"], "--help"])
-    if not (env / "skill/SKILL.md").is_file():
-        raise ValueError("Missing bundled Skill")
+    _verify_skills(env, prepare)
 
 
 def _build(root, uv, label, folder, selected, hashes):
@@ -503,16 +601,6 @@ def _build(root, uv, label, folder, selected, hashes):
             )
             if re.fullmatch(ROLLING, label):
                 (env / ".main-lease").touch()
-            skill = subprocess.check_output(
-                [
-                    python,
-                    "-IB",
-                    "-c",
-                    "import sys; from coppertoys import skill_path; sys.stdout.buffer.write(str(skill_path().parent).encode())",
-                ],
-                encoding="utf-8",
-            ).strip()
-            _make_link(env / "skill", Path(skill))
             if WINDOWS:
                 # Only publish suite launchers. Keep python.exe off the user's PATH.
                 commands = env / "commands"
@@ -522,7 +610,7 @@ def _build(root, uv, label, folder, selected, hashes):
             (env / "SHA256SUMS").write_text(json.dumps(hashes, sort_keys=True))
         if re.fullmatch(ROLLING, label):
             shutil.copyfile(folder / "manifest.json", env / "manifest.json")
-        _verify(env, uv)
+        _verify(env, uv, prepare=True)
     except BaseException:
         shutil.rmtree(env)
         raise
@@ -540,12 +628,39 @@ def _version_at(root, link):
 
 
 def _switch(root, env, current):
+    if (env / SKILLS[HELP] / "SKILL.md").is_file():
+        return _select(root, env, current)
+    paths = set(_skills(root))
+    retired = {p for p in paths if Path(p).name == HELP}
+    if not retired:
+        return _select(root, env, current)
+    source = root / "current" / SKILLS[HELP]
+    with ExitStack() as undo:
+        for item in sorted(retired):
+            path = Path(item)
+            if path.is_absolute() and _target(path) == source:
+                _unlink(path)
+                undo.callback(_link, path, source)
+            elif _redirected(path) or path.exists():
+                raise ValueError(f"Unrelated Skill left untouched: {path}")
+        _save_skills(root, paths - retired)
+        undo.callback(_save_skills, root, paths)
+        result = _select(root, env, current)
+        undo.pop_all()
+    result["retiredSkills"] = sorted(retired)
+    result["restoreSkills"] = (
+        f"On a compatible version, run {NAME} skill install --name {HELP} at each destination."
+    )
+    return result
+
+
+def _select(root, env, current):
     created = []
     prior = _version_at(root, "previous")
     try:
         for path, source in _commands(root):
             if _link(path, source):
-                created.append(path)
+                created.append((path, source))
         if current and current != env:
             _replace(root / "previous", current)
         try:
@@ -558,8 +673,8 @@ def _switch(root, env, current):
                     _unlink(root / "previous")
             raise
     except BaseException:
-        for path in created:
-            path.unlink(missing_ok=True)
+        for path, source in created:
+            _unlink_if_target(path, source)
         raise
     previous = _target(root / "previous")
     return {
@@ -669,7 +784,7 @@ def _install(root, uv, args):
             installed = json.loads((env / "SHA256SUMS").read_text())
             if installed != hashes:
                 raise ValueError(f"Version {label} already exists with different files")
-            _verify(env, uv)
+            _verify(env, uv, prepare=True)
         else:
             env = _build(root, uv, label, folder, selected, hashes)
         if uv != root / UV:
@@ -696,12 +811,11 @@ def _install(root, uv, args):
 
 def _uninstall(root):
     for path, source in _commands(root):
-        if _target(path) == source:
-            _unlink(path)
+        _unlink_if_target(path, source)
     for name in _skills(root):
         path = Path(name)
-        if path.name == NAME and _target(path) == root / "current/skill":
-            _unlink(path)
+        if path.is_absolute() and path.name in SKILLS:
+            _unlink_if_target(path, root / "current" / SKILLS[path.name])
     if WINDOWS:
         # Python and the calling launcher remain locked until this command exits.
         return _defer_windows_removal(root)
@@ -854,11 +968,24 @@ def register(commands, probes):
                 help="Remove just this optional tool. Omit to remove the entire suite.",
             )
             p.add_argument("--yes", action="store_true", help="Confirm removal.")
-    skill = commands.add_parser("skill", help="Manage the bundled Skill.")
+    skill = commands.add_parser("skill", help="Manage bundled Skills.")
     actions = skill.add_subparsers(dest="action", required=True)
-    actions.add_parser("path", help="Report the installed SKILL.md path.")
-    for name in ("install", "status", "uninstall"):
-        p = actions.add_parser(name)
+    for name, summary in {
+        "path": "Locate the bundled SKILL.md, even if unlinked.",
+        "install": "Link both Skills for an agent, or select one with --name.",
+        "status": "Check a Skill link without changing it.",
+        "uninstall": "Remove a matching Skill link.",
+    }.items():
+        p = actions.add_parser(name, help=summary)
+        p.add_argument(
+            "--name",
+            choices=SKILLS,
+            help="Install only this Skill (default: both)."
+            if name == "install"
+            else "Bundled Skill (default: coppertoys).",
+        )
+        if name == "path":
+            continue
         target = p.add_mutually_exclusive_group()
         target.add_argument(
             "--agent",
@@ -981,7 +1108,7 @@ def dispatch(args):
             previous = _version_at(root, "previous")
             if previous is None:
                 raise ValueError("No previous installation")
-            _verify(previous, root / UV)
+            _verify(previous, root / UV, prepare=True)
             return _switch(root, previous, _version_at(root, "current")), 0
         if args.command != "uninstall" or not args.yes:
             raise ValueError("Confirm removal with uninstall --yes")
@@ -1010,6 +1137,8 @@ if __name__ == "__main__":
                 )
             elif str(Path.home() / ".local/bin") not in os.get_exec_path():
                 print('Add to your shell profile: export PATH="$HOME/.local/bin:$PATH"')
-            print("Run coppertoys skill install to enable the Agent Skill.")
+            print(
+                "Run coppertoys skill install to link both coppertoys and coppertoys-help."
+            )
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         sys.exit(f"Installation failed: {exc}")

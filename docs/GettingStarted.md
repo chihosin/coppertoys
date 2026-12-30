@@ -12,7 +12,7 @@ The first stable release is v0.6.0. Use the [local installation](#local-installa
 
 | Choose a tool | What it does | License |
 | --- | --- | --- |
-| `coppertoys` | Python SDK, offline index, design tools, Pro bridge and bundled Skill | [MIT](../LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md) |
+| `coppertoys` | Python SDK, offline index, design tools, Pro bridge and bundled Skills | [MIT](../LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md) |
 | `coppertoys-cruncher` (`ctc`) | Review drawings, assembly tables, manufacturing files and desktop workflows | [MIT](../packages/coppertoys_cruncher/LICENSE) · [Third-party notices](../packages/coppertoys_cruncher/THIRD_PARTY_NOTICES.md) |
 | `coppertoys-openems` | [Experimental transmission-line and field analysis](../packages/coppertoys_openems/README.md) from a wheel or checkout. Install openEMS separately | [MIT](../packages/coppertoys_openems/LICENSE) |
 | `coppertoys-kitherm` | Convert saved copper into a thermal model. Add `[solver]` to solve it | [GPL-3.0-or-later](../packages/coppertoys_kitherm/NOTICE.md) |
@@ -257,16 +257,19 @@ For multiple boards, find the Board UUID in the summary and pass `--board` where
 
 ## Use with a coding agent
 
-Install the Skill once and start a new agent session.
+Run one command to link both Skills under `~/.agents/skills`. Open a new session in Codex or another agent that reads this directory.
 
 ```sh
 coppertoys skill install
-coppertoys skill status
 ```
 
-The default link is `~/.agents/skills/coppertoys`. Codex and other agents that scan this shared directory can use the same installation. Use `--agent claude` for `~/.claude/skills` or `--dir /path/to/skills` for another parent directory. The same options work with `skill status` and `skill uninstall`. Existing files, other links and legacy Codex installations under `~/.codex/skills` are protected. Inspect a conflict and move the old Skill aside before retrying.
+Use `$coppertoys` for design work. For guidance, try `$coppertoys-help I have a schematic. What should I check before layout?` See the [agent guide](guides/agent.md) for more examples.
 
-The directory link keeps references together and follows managed upgrades and rollbacks. For a manual installation it points directly to the installed SDK. Run `coppertoys skill path` to locate the current SKILL.md.
+To install just one Skill, add `--name coppertoys` or `--name coppertoys-help`. Use `--agent claude` for `~/.claude/skills` or `--dir /path/to/skills` for another directory. Existing files, unrelated links and legacy Codex installations under `~/.codex/skills` are protected. If either destination conflicts, the command rolls back links created in that run.
+
+Each directory link keeps its references together and follows managed upgrades and rollbacks. For a manual installation it points directly to the installed SDK. Run `coppertoys skill path` to locate the current SKILL.md. Add `--name coppertoys-help` to locate the bundled guide even when unlinked. The Python equivalents are `coppertoys.skill_path()` and `coppertoys.skill_path(name="coppertoys-help")`.
+
+`skill status` and `skill uninstall` still target `coppertoys` by default. Select the guide with `coppertoys skill status --name coppertoys-help` or `coppertoys skill uninstall --name coppertoys-help`. Supply the same `--agent` or `--dir` when applicable. When switching to a build without help, the updated manager removes its registered help links and reports their locations. Run `coppertoys skill install` again after returning to a compatible build. Older installers cannot manage these links. Remove help with the supporting manager before using an older installer.
 
 The Skill directs agents to group temporary copies, scripts, checks and artwork in one directory per task under `~/.cache/coppertoys/`. Files inside the project affect its digest even when Git ignores them. For files you want to keep, specify a delivery directory outside the project.
 
@@ -288,6 +291,6 @@ Use the installed official Pro client and the SDK JavaScript Bridge. Run `copper
 
 ## Python scripts and state
 
-Import the SDK using `from coppertoys import EasyEDADesign`. Run `coppertoys` or `python -m coppertoys`. The Skill ID is `coppertoys`. Point the agent's Skill link at the directory containing the file reported by `coppertoys skill path`.
+Import the SDK using `from coppertoys import EasyEDADesign`. Run `coppertoys` or `python -m coppertoys`. Run `coppertoys skill install` in this environment to link both Skills.
 
 Desktop receipts default to the platform's `coppertoys` state directory. Set `COPPERTOYS_STATE_DIR` to override the location.

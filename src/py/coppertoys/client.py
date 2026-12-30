@@ -78,9 +78,13 @@ _READ_APIS = {
 }
 
 
-def skill_path() -> Path:
-    """Return the installed Codex skill's SKILL.md path."""
-    return Path(__file__).resolve().parent / "skills" / "coppertoys" / "SKILL.md"
+def skill_path(*, name: str = "coppertoys") -> Path:
+    """Return the bundled SKILL.md for coppertoys or coppertoys-help."""
+    from ._manage import SKILLS
+
+    if name not in SKILLS:
+        raise ValueError(f"Unknown Skill: {name}")
+    return Path(__file__).resolve().parent / "skills" / name / "SKILL.md"
 
 
 def _state_dir() -> Path:

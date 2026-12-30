@@ -46,7 +46,7 @@ coppertoys doctor --install
 
 To keep the commands available in new terminals, [set your user PATH](https://coppertoys.chihosin.ink/docs/start/#managed-installation).
 
-- **Coding agents** · Run `coppertoys skill install` and start a new session in Codex or another agent that reads `~/.agents/skills`.
+- **Coding agents** · Run `coppertoys skill install` and start a new session in Codex or another agent that reads `~/.agents/skills`. Use `$coppertoys` for design work or [`$coppertoys-help`](src/py/coppertoys/skills/coppertoys-help/SKILL.md) for step-by-step guidance.
 - **Desktop and RF simulation** · [Set up EasyEDA Pro and openEMS](https://coppertoys.chihosin.ink/docs/start/#managed-installation), then run `coppertoys doctor --all`. Windows uses separately installed native tools.
 - **Thermal analysis** · The installer includes KiTherm solver dependencies except on Linux ARM64, which supports model conversion only.
 

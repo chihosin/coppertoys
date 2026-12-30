@@ -353,3 +353,22 @@ def test_doctor_stops_at_unready_bridge(fake, monkeypatch, capsys, state):
     assert result["capabilities"]["native_commands"]["doc"]
     assert result["capabilities"]["documented_read_apis"] == {}
     assert calls == [["--help"], ["doctor"]]
+
+
+def test_named_skill_paths_are_bundled_without_installation(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert skill_path(name="coppertoys") == skill_path()
+    path = skill_path(name="coppertoys-help")
+    assert path == skill_path().parents[1] / "coppertoys-help/SKILL.md"
+    assert path.is_file()
+    assert main(["skill", "path", "--name", "coppertoys-help"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"path": str(path)}
+    for invalid in ("", "unknown", "../coppertoys", "a/b", r"a\b", str(tmp_path)):
+        with pytest.raises(ValueError):
+            skill_path(name=invalid)
+    with pytest.raises(SystemExit) as error:
+        main(["skill", "path", "--name", "unknown"])
+    assert error.value.code == 2
+    assert not list(tmp_path.iterdir())

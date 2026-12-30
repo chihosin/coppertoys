@@ -3,6 +3,7 @@
 import io
 import json
 
+import pytest
 from coppertoys import _manage
 from coppertoys._cli import main
 
@@ -50,7 +51,7 @@ def test_shared_skill_and_solver_lifecycle(tmp_path, monkeypatch):
     from coppertoys import _optional
 
     root = _managed(tmp_path, monkeypatch)
-    (root / "current/skill").mkdir(parents=True)
+    (root / "current").mkdir()
     assert main(["skill", "install"]) == 0
     skill = tmp_path / ".agents/skills/coppertoys"
     assert skill.samefile(root / "current/skill")
@@ -323,3 +324,213 @@ def test_manual_linux_build_and_check_only(tmp_path, monkeypatch, capsys):
     assert main(["install", "openems", "--check-deps"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "ready"
     assert not _manage._root().exists()
+
+
+@pytest.mark.parametrize("destination", ["codex", "claude", "custom"])
+def test_install_both_skills(tmp_path, monkeypatch, capsys, destination):
+    from coppertoys import skill_path
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    flags, folder = {
+        "codex": ([], tmp_path / ".agents/skills"),
+        "claude": (["--agent", "claude"], tmp_path / ".claude/skills"),
+        "custom": (["--dir", str(tmp_path / "my skills")], tmp_path / "my skills"),
+    }[destination]
+    entries = [folder / name for name in ("coppertoys", "coppertoys-help")]
+    assert main(["skill", "install", *flags]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["path"] == str(entries[0]) and result["status"] == "linked"
+    assert result["paths"] == {p.name: str(p) for p in entries}
+    for p in entries:
+        assert (p / "SKILL.md").samefile(skill_path(name=p.name))
+    before = [p.lstat() for p in entries]
+    assert main(["skill", "install", *flags]) == 0
+    assert [p.lstat() for p in entries] == before
+
+
+def test_independent_skill_destinations(tmp_path, monkeypatch, capsys):
+    from coppertoys import skill_path
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    default = tmp_path / ".agents/skills"
+    assert main(["skill", "install", "--name", "coppertoys"]) == 0
+    capsys.readouterr()
+    for flags, folder in [
+        ([], default),
+        (["--agent", "claude"], tmp_path / ".claude/skills"),
+        (["--dir", str(tmp_path / "my skills")], tmp_path / "my skills"),
+    ]:
+        opts = ["--name", "coppertoys-help", *flags]
+        entry = folder / "coppertoys-help"
+        assert main(["skill", "status", *opts]) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == "absent"
+        assert not entry.exists()
+        assert main(["skill", "install", *opts]) == 0
+        assert (entry / "SKILL.md").samefile(skill_path(name="coppertoys-help"))
+        before = entry.lstat()
+        assert main(["skill", "install", *opts]) == 0
+        assert entry.lstat() == before
+        capsys.readouterr()
+        assert main(["skill", "status", *opts]) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == "linked"
+        assert main(["skill", "uninstall", *opts]) == 0
+        assert not entry.is_symlink() and not entry.exists()
+        assert (default / "coppertoys/SKILL.md").samefile(skill_path())
+        capsys.readouterr()
+
+
+def test_help_respects_conflicts_and_legacy(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / ".codex/skills/coppertoys-help"
+    legacy.mkdir(parents=True)
+    opts = ["--name", "coppertoys-help"]
+    assert main(["skill", "install", *opts]) == 1
+    assert main(["skill", "install"]) == 1
+    primary = tmp_path / ".agents/skills/coppertoys"
+    assert not primary.is_symlink()
+    assert main(["skill", "install", "--name", "coppertoys"]) == 0
+    legacy.rmdir()
+    link = tmp_path / ".agents/skills/coppertoys-help"
+    link.write_text("mine")
+    assert main(["skill", "install"]) == 1
+    assert (primary / "SKILL.md").is_file()
+    for action in ("install", "uninstall"):
+        assert main(["skill", action, *opts]) == 1
+        assert link.read_text() == "mine"
+
+
+def test_help_switch_and_retirement(tmp_path, monkeypatch):
+    root = _managed(tmp_path, monkeypatch)
+    versions = root / "versions"
+    old, active, new = [versions / n for n in ("0.6.0", "0.6.1", "0.6.2")]
+    for folder in (old, new):
+        (folder / "skill").mkdir(parents=True)
+    active.mkdir()
+    (root / "current").symlink_to(active)
+    (root / "previous").symlink_to(old)
+    opts = ["--name", "coppertoys-help"]
+    assert main(["skill", "install", "--name", "coppertoys"]) == 0
+    assert main(["skill", "status", *opts]) == 0
+    assert not (active / "skill-help").exists()
+    assert main(["skill", "install"]) == 0
+    assert main(["skill", "install", *opts, "--agent", "claude"]) == 0
+    links = [tmp_path / d / "skills/coppertoys-help" for d in (".agents", ".claude")]
+    assert all((p / "SKILL.md").is_file() for p in links)
+    (new / "skill-help").mkdir()
+    (new / "skill-help/SKILL.md").write_text("next")
+    _manage._switch(root, new, active)
+    assert all((p / "SKILL.md").read_text() == "next" for p in links)
+    registry = root / "skills.json"
+    before = registry.read_bytes()
+
+    def fail_registry(*args):
+        raise OSError("read-only registry")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_manage, "_save_skills", fail_registry)
+        assert main(["skill", "uninstall", *opts]) == 1
+        with pytest.raises(OSError):
+            _manage._switch(root, old, new)
+        assert all(p.samefile(new / "skill-help") for p in links)
+        assert registry.read_bytes() == before
+        assert (root / "current").resolve() == new
+
+    replace = _manage._replace
+
+    def fail_current(path, source):
+        if path == root / "current":
+            raise OSError("busy")
+        replace(path, source)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_manage, "_replace", fail_current)
+        with pytest.raises(OSError):
+            _manage._switch(root, old, new)
+    assert (root / "current").resolve() == new
+    assert (root / "previous").resolve() == active
+    assert registry.read_bytes() == before
+    assert all(p.samefile(new / "skill-help") for p in links)
+    links[0].unlink()
+    links[0].symlink_to(tmp_path / "foreign")
+    with pytest.raises(ValueError):
+        _manage._switch(root, old, new)
+    assert links[0].readlink() == tmp_path / "foreign"
+    assert links[1].samefile(new / "skill-help")
+    assert registry.read_bytes() == before
+    links[0].unlink()
+    result = _manage._switch(root, old, new)
+    assert str(links[1]) in result["retiredSkills"]
+    assert all(not p.is_symlink() for p in links)
+    assert json.loads(registry.read_text()) == [
+        str(tmp_path / ".agents/skills/coppertoys")
+    ]
+    _manage._switch(root, new, old)
+    assert all(not p.is_symlink() for p in links)
+    assert (tmp_path / ".agents/skills/coppertoys").samefile(new / "skill")
+
+
+def test_managed_help_failed_registration_and_suite_cleanup(tmp_path, monkeypatch):
+    root = _managed(tmp_path, monkeypatch)
+    (root / "current").mkdir()
+    opts = ["--name", "coppertoys-help"]
+    link = tmp_path / ".agents/skills/coppertoys-help"
+    alias = root / "current/skill-help"
+    with monkeypatch.context() as patch:
+
+        def fail_registry(*args):
+            raise OSError("busy")
+
+        patch.setattr(_manage, "_save_skills", fail_registry)
+        assert main(["skill", "install"]) == 1
+        assert not link.with_name("coppertoys").is_symlink()
+        assert not link.is_symlink() and not alias.is_symlink()
+    assert main(["skill", "install", *opts]) == 0
+    assert main(["skill", "install", *opts, "--agent", "claude"]) == 0
+    link.unlink()
+    link.symlink_to(tmp_path / "mine")
+    assert main(["uninstall", "--yes"]) == 0
+    assert link.readlink() == tmp_path / "mine"
+    assert not (tmp_path / ".claude/skills/coppertoys-help").is_symlink()
+
+
+@pytest.mark.parametrize(
+    "name,alias", [("coppertoys", "skill"), ("coppertoys-help", "skill-help")]
+)
+def test_install_repairs_missing_alias_but_preserves_replacement(
+    tmp_path, monkeypatch, capsys, name, alias
+):
+    from coppertoys import skill_path
+
+    root = _managed(tmp_path, monkeypatch)
+    (root / "current").mkdir()
+    internal = root / "current" / alias
+    public = tmp_path / ".agents/skills" / name
+    public.parent.mkdir(parents=True)
+    public.symlink_to(internal)
+    assert main(["skill", "status", "--name", name]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "conflict"
+    assert not internal.exists()
+    assert main(["skill", "install"]) == 0
+    assert (public / "SKILL.md").samefile(skill_path(name=name))
+    internal.unlink()
+    internal.mkdir()
+    (internal / "SKILL.md").write_text("foreign")
+    assert main(["skill", "install"]) == 1
+    assert (public / "SKILL.md").read_text() == "foreign"
+
+
+def test_registration_failure_keeps_replaced_destination(tmp_path, monkeypatch):
+    root = _managed(tmp_path, monkeypatch)
+    (root / "current").mkdir()
+    entry = tmp_path / ".agents/skills/coppertoys-help"
+
+    def replace_link(*args):
+        entry.unlink()
+        entry.write_text("mine")
+        raise OSError("registration interrupted")
+
+    monkeypatch.setattr(_manage, "_save_skills", replace_link)
+    assert main(["skill", "install"]) == 1
+    assert entry.is_file() and entry.read_text() == "mine"
+    assert not entry.with_name("coppertoys").is_symlink()
+    assert not (root / "skills.json").exists()

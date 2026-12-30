@@ -100,6 +100,11 @@ def check_data(sdk, package):
     ):
         assert json.loads((package / resource).read_bytes()), resource
     assert (package / "fab/solid/viewer.html").read_bytes()
+    help_path = sdk.skill_path(name="coppertoys-help")
+    assert help_path == package / "skills/coppertoys-help/SKILL.md"
+    assert help_path.read_text().startswith("---\nname: coppertoys-help\n")
+    assert (help_path.parent / "agents/openai.yaml").is_file()
+    assert (help_path.parent / "references/getting-started.md").is_file()
     skill = sdk.skill_path()
     assert skill == package / "skills/coppertoys/SKILL.md"
     assert skill.read_text().startswith("---\nname: coppertoys\n")

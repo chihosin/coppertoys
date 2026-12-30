@@ -4,11 +4,21 @@ Start with a question you can check against the saved files. Keep the first revi
 
 ## Install the Skill
 
-Complete the [managed installation](start.md) first. Then link the bundled Skill and open a new Codex session or another client that reads `~/.agents/skills`.
+Complete the [managed installation](start.md) first. Run this command once to link both `coppertoys` and `coppertoys-help`. Open a new session in Codex or another client that reads `~/.agents/skills`.
 
 ```sh
 coppertoys skill install
 ```
+
+## Ask for guidance
+
+Choose a starting point.
+
+- `$coppertoys-help I have an enclosure and a schematic. Guide me through layout one decision at a time.`
+- `$coppertoys-help Explain this saved report. What is still unknown if PCB DRC passed?`
+- `$coppertoys-help Review this saved project without changes. What should I check before routing?`
+
+You can ask the guide to explain a term, skip to a particular decision or show what remains unverified. To start work, say what the agent may do. For example, “Prepare an unrouted placement view with the cable fitted. Keep routing on hold.” You can continue in the same conversation. If you already know what you want, use the execution Skill directly.
 
 ## Try a read-only review
 

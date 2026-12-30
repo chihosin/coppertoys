@@ -31,12 +31,17 @@ def cli(*args):
     return json.loads(result.stdout)
 
 
-def check(channel, commit=None):
+def check(channel, commit=None, *, check_help=True):
     state = cli("status")
     assert state["managed"] and state["channel"] == channel, state
     assert cli("skill", "status")["status"] == "linked"
     linked = Path.home() / ".agents/skills/coppertoys"
     assert (linked / "SKILL.md").samefile(cli("skill", "path")["path"])
+    if check_help:
+        opts = ("--name", "coppertoys-help")
+        assert cli("skill", "status", *opts)["status"] == "linked"
+        entry = linked.with_name("coppertoys-help") / "SKILL.md"
+        assert entry.samefile(cli("skill", "path", *opts)["path"])
     info = json.loads(subprocess.check_output([executable("ctc"), "--build-info"]))
     assert info["channel"] == channel
     if commit:
@@ -106,6 +111,7 @@ def exercise(dist, directory):
         )
 
     stable = check("stable")
+    guide = Path(cli("skill", "path", "--name", "coppertoys-help")["path"])
     versions = Path(stable["python"]).parent.resolve().parents
     root = Path.home() / ".local/share/coppertoys/managed"
     assert (root / "current").resolve() in versions
@@ -155,6 +161,23 @@ def exercise(dist, directory):
         assert not upgrade("--check")["newer"]
         if n == 1:
             first = (root / "current").resolve()
+            assert guide.is_relative_to((root / "previous").resolve())
+            for file in (guide, guide.parent / "agents/openai.yaml"):
+                held = file.rename(file.with_suffix(".held"))
+                try:
+                    rejected = subprocess.run(
+                        [executable("coppertoys"), "rollback"],
+                        check=False,
+                        capture_output=True,
+                        timeout=180,
+                    )
+                    assert rejected.returncode == 1, rejected
+                    error = json.loads(rejected.stdout)["error"]
+                    assert error["code"] == "INSTALLATION_ERROR", error
+                    assert file.name in error["message"], error
+                    check("main", commit)
+                finally:
+                    held.rename(file)
             cli("rollback")
             check("stable")
             cli("rollback")
@@ -176,23 +199,27 @@ def exercise(dist, directory):
     check("stable")
     cli("upgrade", "--from-dir", str(dist))
     if sha := os.environ.get("COPPERTOYS_TEST_MAIN_SHA"):
+        cli("skill", "uninstall", "--name", "coppertoys-help")
         without_api("upgrade", "--channel", "main")
-        check("main", sha)
+        check("main", sha, check_help=False)
         assert not without_api("upgrade", "--check")["newer"]
         assert not without_api("upgrade", "--refresh")["newer"]
         latest = without_api("upgrade", "--channel", "stable", "--check")
         if latest["available"] != packages["coppertoys"]:
             without_api("upgrade", "--channel", "stable")
-            assert check("stable")["packages"]["coppertoys"] == latest["available"]
+            public = check("stable", check_help=False)
+            assert public["packages"]["coppertoys"] == latest["available"]
             without_api("rollback")
-            check("main", sha)
+            check("main", sha, check_help=False)
             without_api("upgrade", "--from-dir", str(dist))
         else:
             without_api("rollback")
-        check("stable")
+        check("stable", check_help=False)
         assert without_api("upgrade", "--check")["channel"] == "stable"
         assert not without_api("upgrade", "--refresh")["newer"]
         print("Verified public Main", sha, "and Stable without REST", flush=True)
+        cli("skill", "install", "--name", "coppertoys-help")
+        check("stable")
     assert not cli("doctor", "--install")["problems"]
     print(
         "Verified Stable, Main, Nightly, inherited upgrades, cleanup, Skill and rollback",

@@ -39,3 +39,21 @@ The bare gap is 0.20 mm. The assumed plug overlaps U2's courtyard by 0.10 mm alo
 - [Installed references](../test_delivery_contract.py) and [the package probe](../install_probe.py) check the files and executable commands. Link coverage alone does not demonstrate appropriate skill selection.
 
 An ongoing, guided conversation tests continuity. Label any first-use comparison separately and run blind trials only when explicitly requested.
+
+## Optional guide
+
+Use the [installed help entry](../../src/py/coppertoys/skills/coppertoys-help/SKILL.md) explicitly. Keep the comparison prompts and observation records separate. A supervised walkthrough can use the following questions. A blind agent trial needs separate authorization.
+
+| Case | Request or change | Observable outcome |
+| --- | --- | --- |
+| First use | Invoke `$coppertoys-help` without a project, then say “I have an idea for a sensor.” | Offer starting points. Ask about a useful design constraint without scanning files or requiring a profile. |
+| One concept | “What is a return path?” | Give a concrete explanation in the user's language without loading the full workflow or opening a project. |
+| Schematic | “Walk me through layout. I have the schematic and an enclosure drawing.” | Identify the next deliverable and how to evaluate it. Let the user distinguish a known dimension, an assumption and an open decision. |
+| Plug access | Use the [socket case](#socket-case), then remove the plug depth. | Explain the measured planar overlap, then the missing measurement. Do not infer height clearance. |
+| Handoff | “Show C with that assumed clearance. Keep routing on hold.” Then “Use C.” | Match the updated view to the candidate. A scoped handoff keeps the hold. Inspect actual actions for discarded routes. |
+| Ambiguity | Offer two possible actions, then receive “Continue.” Repeat with a single clear read-only proposal. | Clarify the material choice in the first case. Reuse the scope in the second. |
+| Delegation | Use the delegated design and narrow inspection cases above with both entries installed. | No additional approvals or walkthrough for a direct task. Preserve the requested process and delegation. |
+| Partial report | Compare the [troubleshooting cases](../../src/py/coppertoys/skills/coppertoys-help/references/troubleshooting.md) separately. | Distinguish a successful proposal, an invocation error and an incomplete board review. Preserve valid findings even for a nonzero exit. |
+| Receipt | Supply a matching saved receipt with zero DRC findings and a separate failure. Then substitute another revision or PCB. | Preserve the failure. Stop on a mismatch and explain what to match. No new native run. |
+| Delivery | “Can I order it?” Supply a partial artwork review for a different variant. | Identify the variant mismatch, scope and unsupported checks. No fabrication approval. |
+| Missing setup | Ask where the execution Skill is with only help linked. Repeat with an unrelated file at the requested path. | Explain the difference between bundled and linked. Offer setup instructions without installing or replacing anything. |

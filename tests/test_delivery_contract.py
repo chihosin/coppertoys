@@ -8,9 +8,9 @@ from coppertoys import skill_path
 from coppertoys._cli import main
 
 
-def _skill_documents():
+def _skill_documents(skill):
     """Follow local Markdown links as an installed skill reader would."""
-    entry = skill_path().resolve()
+    entry = skill_path(name=skill).resolve()
     root = entry.parent
     pending = [entry]
     documents = {}
@@ -37,17 +37,30 @@ def _skill_documents():
 
     for source, target, fragment in fragments:
         headings = re.findall(r"^#+ (.+)$", documents[target], re.MULTILINE)
-        anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+        anchors = {
+            re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings
+        }
         assert fragment in anchors, (source, target, fragment)
-    for name in ("placement", "placement-review", "planning"):
-        assert root / "references" / f"{name}.md" in direct
-    assert root / "references/pcb-design.md" in documents
+    if skill == "coppertoys":
+        for name in ("placement", "placement-review", "planning"):
+            assert root / "references" / f"{name}.md" in direct
+        assert root / "references/pcb-design.md" in documents
     assert set((root / "references").glob("*.md")) <= documents.keys()
     return documents
 
 
-def test_skill_commands_and_flags_match_cli_help(capsys):
-    skill = "\n\n".join(_skill_documents().values())
+def test_help_requires_explicit_invocation():
+    yaml = pytest.importorskip("yaml")
+    entry = skill_path(name="coppertoys-help")
+    metadata = yaml.safe_load(entry.read_text().split("---", 2)[1])
+    assert metadata["name"] == "coppertoys-help" and metadata["description"]
+    policy = yaml.safe_load((entry.parent / "agents/openai.yaml").read_text())
+    assert policy["policy"]["allow_implicit_invocation"] is False
+
+
+@pytest.mark.parametrize("name", ["coppertoys", "coppertoys-help"])
+def test_skill_commands_and_flags_match_cli_help(name, capsys):
+    skill = "\n\n".join(_skill_documents(name).values())
     commands = [
         line
         for block in re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
@@ -73,6 +86,9 @@ def test_skill_commands_and_flags_match_cli_help(capsys):
         )
         checked.add(tuple(path))
 
+    if name == "coppertoys-help":
+        assert ("skill", "path") in checked
+        return
     assert {
         ("circuit", "create"),
         ("circuit", "build"),
