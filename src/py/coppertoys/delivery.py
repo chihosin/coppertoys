@@ -4,11 +4,26 @@ from __future__ import annotations
 
 import hashlib
 import math
+from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
 from .assembly_tables import distance_mm, native_table
 from .native import design_digest, project_digest, read_documents, verified
+
+
+class _ReviewedArchive(ZipFile):
+    """Keep the exact receipt-bound bytes used for geometry and member selection."""
+
+    def __init__(self, raw):
+        self.sha256 = hashlib.sha256(raw).hexdigest()
+        self.members = {}
+        super().__init__(BytesIO(raw))
+
+    def read(self, name, pwd=None):
+        if name not in self.members:
+            self.members[name] = super().read(name, pwd)
+        return self.members[name]
 
 
 def verify_bundle(manifest: Path, check: Path, films: Path):
@@ -19,7 +34,7 @@ def verify_bundle(manifest: Path, check: Path, films: Path):
     return _bound_report(manifest, proof, films, design_digest(docs))
 
 
-def _bound_report(manifest, proof, films, design_sha256):
+def _bound_report(manifest, proof, films, design_sha256, *, archive=None):
     from .eprj3 import decode
 
     receipt = verified(decode((films / "receipt.json").read_bytes()), "native-films/2")
@@ -40,7 +55,12 @@ def _bound_report(manifest, proof, films, design_sha256):
     ):
         raise ValueError("Unbound project or export")
     for name, expected in receipt["files"].items():
-        if hashlib.sha256((films / name).read_bytes()).hexdigest() != expected:
+        actual = (
+            archive.sha256
+            if name == "gerber.zip" and archive is not None
+            else hashlib.sha256((films / name).read_bytes()).hexdigest()
+        )
+        if actual != expected:
             raise ValueError("Changed export " + name)
     if "ipc.xml" in receipt["files"]:
         from .fab.ipc2581 import read_ipc2581
@@ -245,18 +265,19 @@ def review(manifest, check, films, *, dnp=(), mechanical=(), variant=None):
     project = Project.read(manifest)
     proof = verified(decode(check.read_bytes()), "native-check/2")
     view = FabView.from_project(project)
-    result = _review(
-        project, proof, films, view, dnp, mechanical, strict=False, variant=variant
-    )
+    result = _review(project, proof, films, view, dnp, mechanical, variant=variant)
     result["project_sha256"] = project.digest
     return result
 
 
-def _review(project, proof, films, view, dnp, mechanical, *, strict, variant):
+def _review(
+    project, proof, films, view, dnp, mechanical, *, variant, strict_archive=None
+):
     from shapely import Point, Polygon
 
     from . import EasyEDAError
     from .artwork import (
+        _open_archive,
         _view_drills,
         aperture_map,
         drill_operations,
@@ -272,15 +293,17 @@ def _review(project, proof, films, view, dnp, mechanical, *, strict, variant):
 
     pcb = project.board().pcb
     d = Design._from_stream(project.streams[pcb.atoms[0].path])
-    report = _bound_report(project.manifest, proof, films, design_digest(d.docs))
+    report = _bound_report(
+        project.manifest, proof, films, design_digest(d.docs), archive=strict_archive
+    )
     if project.digest != report["project_sha256"]:
         raise ValueError("Changed review project")
     board = CopperBoard.from_report(d, report)
-    if strict:
+    if strict_archive is not None:
         _require_clean_copper(proof, board)
-    archive = films / "gerber.zip"
+    archive = strict_archive or films / "gerber.zip"
     drills = _view_drills(view)
-    with ZipFile(archive) as z:
+    with _open_archive(archive) as z:
         names = z.namelist()
         if len(names) != len(set(names)):
             raise ValueError("Duplicate film in archive")
@@ -449,52 +472,26 @@ def _check_registered(view, layer, actual, name):
         raise ValueError("Film mismatch: " + name)
 
 
-def _check_layer_results(result, view, films, silk_font, font_hash, minimum_silk_iou):
+def _check_layer_results(
+    result, view, archive, silk_font, font_hash, minimum_silk_iou, *, pcb=None
+):
     """Keep measured surfaces and lettering together on strict review failure."""
-    conflicts = _layer_conflicts(result["layers"])
-    labels = []
-    unsupported = list(view.silk_issues)
-    if silk_font:
-        from .artwork import film_geometry
-        from .fab.typeface import silk_match
+    from ._legend import strict_labels
 
-        for side, layer in (("top", "TOP_SILK"), ("bottom", "BOT_SILK")):
-            targets = [x for x in view.layers.get(layer, ()) if x.kind == "silk_target"]
-            if not targets:
-                continue
-            # _review omits missing and empty films from the measured areas.
-            if "silk" not in result["layers"][side]["areas"]:
-                unsupported.extend(
-                    {
-                        "side": side,
-                        "id": item.source,
-                        "text": item.label,
-                        "reason": "Missing or empty silk film",
-                    }
-                    for item in targets
-                )
-                continue
-            ink = film_geometry(films / "gerber.zip", side, "silk")
-            for item in targets:
-                labels.append(
-                    {
-                        "side": side,
-                        "id": item.source,
-                        "text": item.label,
-                        **silk_match(item.paths, ink),
-                    }
-                )
-        if not labels and not unsupported and not conflicts:
-            raise ValueError("No board labels for the supplied font")
-        if hashlib.sha256(silk_font.read_bytes()).hexdigest() != font_hash:
-            raise ValueError("Silk font changed during review")
+    conflicts = _layer_conflicts(result["layers"])
+    labels, unsupported = strict_labels(
+        view, archive, silk_font, font_hash, result["layers"], conflicts, pcb=pcb
+    )
     if silk_font or unsupported:
         result["silk"] = {
             "sha256": font_hash,
             "labels": labels,
             "unsupported": unsupported,
         }
-        if unsupported or any(row["iou"] < minimum_silk_iou for row in labels):
+        if unsupported or any(
+            row["iou"] < minimum_silk_iou or row.get("direction") == "likely_reflected"
+            for row in labels
+        ):
             conflicts["silk"] = result["silk"]
     if conflicts:
         raise ArtworkConflict(conflicts, review=result)
@@ -510,25 +507,19 @@ def checked_artwork(
     silk_font=None,
     minimum_silk_iou=None,
     variant=None,
+    allow_four_layer=False,
 ):
-    """Return verified production members for a checked two-layer project.
+    """Return the reviewed native members for a supported stack.
+
+    Set allow_four_layer=True to permit two positive inner signal layers.
 
     Only the real native legend is delivered. Newstroke cannot qualify Pro text.
     Compare mask/paste openings and profile independently of copper coverage.
     """
-    from .artwork import gerber_geometry
     from .eprj3 import decode
     from .fab import FabView
-    from .fab.films import artwork_layers
     from .native import compare_connections, drc_passed
-    from .native_films import (
-        _DRILL_FILMS,
-        _LAYER_FILMS,
-        _OUTLINE,
-        _check_outline,
-        _gerber,
-    )
-    from .stackup import Stackup
+    from .stackup import Stackup, _artwork_auxiliary
 
     proof = verified(decode(check.read_bytes()), "native-check/2")
     report = proof["report"]
@@ -552,11 +543,21 @@ def checked_artwork(
         )
     ):
         raise ValueError("Incomplete or failing native check")
-    stack = Stackup.read(
-        [(a.header, a.body) for a in board.pcb.atoms], report["stackup"]
-    )
+    doc = [(a.header, a.body) for a in board.pcb.atoms]
+    stack = Stackup.read(doc, report["stackup"])
+    auxiliary = None
     if stack.layers != (1, 2):
-        raise ValueError("Physical review of inner layers is required before release")
+        if allow_four_layer is not True:
+            raise ValueError(
+                "Physical review of inner layers is required before release"
+            )
+        auxiliary = _artwork_auxiliary(doc, report["stackup"], stack)
+        if silk_font is None and any(
+            a.body.get("layerId") in (3, 4) for a in board.pcb.of("STRING")
+        ):
+            raise ValueError(
+                "Four-layer board strings require a silk font and minimum IoU"
+            )
     if silk_font is not None or minimum_silk_iou is not None:
         if (
             silk_font is None
@@ -564,6 +565,9 @@ def checked_artwork(
             or not 0 < minimum_silk_iou <= 1
         ):
             raise ValueError("Supply silk font and minimum IoU in (0, 1] together")
+        from ._legend import verify_strings
+
+        verify_strings(project, report)
         silk_font = Path(silk_font)
     font_hash = (
         hashlib.sha256(silk_font.read_bytes()).hexdigest() if silk_font else None
@@ -571,10 +575,36 @@ def checked_artwork(
     view = FabView._from_project(project, silk_font=silk_font, review_silk=True)
     if view.diagnostics:
         raise ValueError(view.diagnostics[0])
-    result = _review(
-        project, proof, films, view, dnp, mechanical, strict=True, variant=variant
+    with _ReviewedArchive((films / "gerber.zip").read_bytes()) as archive:
+        result = _review(
+            project,
+            proof,
+            films,
+            view,
+            dnp,
+            mechanical,
+            strict_archive=archive,
+            variant=variant,
+        )
+        _check_layer_results(
+            result, view, archive, silk_font, font_hash, minimum_silk_iou, pcb=board.pcb
+        )
+        return result, _checked_members(archive, stack, auxiliary, view, result)
+
+
+def _checked_members(archive, stack, auxiliary, view, result):
+    from .artwork import gerber_geometry
+    from .fab.films import artwork_layers
+    from .native_films import (
+        _DRILL_FILMS,
+        _LAYER_FILMS,
+        _OUTLINE,
+        _check_outline,
+        _check_through_headers,
+        _gerber,
+        _inner_films,
     )
-    _check_layer_results(result, view, films, silk_font, font_hash, minimum_silk_iou)
+
     for side, key in (("top", "TOP_PASTE_MASK"), ("bottom", "BOT_PASTE_MASK")):
         stencil = result["layers"][side]["stencil"]
         if stencil and stencil["omitted"]:
@@ -594,36 +624,58 @@ def checked_artwork(
         for spec in side.values()
     }
     specs["GM1"] = _OUTLINE
+    specs.update(_inner_films(stack.layers))
     files = {}
-    with ZipFile(films / "gerber.zip") as z:
-        for layer in artwork_layers(view, stack.layers):
-            spec = specs[layer.extension]
-            film, _ = _gerber(z, spec)
-            if layer.role == "BOARD_OUTLINE":
-                _check_outline(film)
-            if layer.role in ("SOLDERMASK", "PASTEMASK", "BOARD_OUTLINE"):
-                _check_registered(
-                    view, layer, gerber_geometry(film, arc_error=0.0001), spec[0]
-                )
-            files[spec[0]] = z.read(spec[0])
-        for kind, data in result["drills"].items():
-            if kind != "via_subset" and data["count"]:
-                filename = _DRILL_FILMS[kind][0]
-                files[filename] = z.read(filename)
-        permitted = {name for name, _ in specs.values()} | {
-            name for name, _ in _DRILL_FILMS.values()
-        }
-        extras = [
-            name
-            for name in z.namelist()
-            if name not in permitted
-            and name.lower().endswith(
+    layers = artwork_layers(view, stack.layers)
+    if auxiliary is not None:
+        extensions = {layer.extension for layer in layers}
+        if not {"GTS", "GBS"} <= extensions:
+            raise ValueError("Four-layer artwork requires both solder masks")
+        for side, side_specs in _LAYER_FILMS.items():
+            for role in result["layers"][side]["areas"]:
+                filename = side_specs[role][0]
+                if filename.rsplit(".", 1)[1] not in extensions:
+                    raise ValueError(f"Unexpected film {filename}")
+    for layer in layers:
+        spec = specs[layer.extension]
+        film, _ = _gerber(
+            archive,
+            spec,
+            stack=stack.layers if auxiliary is not None else None,
+            auxiliary=auxiliary,
+            expected_layer=layer if auxiliary is not None else None,
+        )
+        if layer.role == "BOARD_OUTLINE":
+            _check_outline(film)
+        if layer.role in ("SOLDERMASK", "PASTEMASK", "BOARD_OUTLINE"):
+            _check_registered(
+                view, layer, gerber_geometry(film, arc_error=0.0001), spec[0]
+            )
+        files[spec[0]] = archive.members[spec[0]]
+    for kind, data in result["drills"].items():
+        filename = _DRILL_FILMS[kind][0]
+        raw = archive.members[filename]
+        if auxiliary is not None:
+            _check_through_headers(raw, kind, len(stack.layers))
+        if kind != "via_subset" and data["count"]:
+            files[filename] = raw
+    permitted = {name for name, _ in specs.values()} | {
+        name for name, _ in _DRILL_FILMS.values()
+    }
+    extras = [
+        name
+        for name in archive.namelist()
+        if name not in permitted
+        and (
+            auxiliary is not None
+            or name.lower().endswith(
                 (".drl", ".gtl", ".gbl", ".gbr", ".gko", ".g1", ".g2")
             )
-        ]
-        if extras:
-            raise ValueError(f"Unexpected films {extras}")
-    return result, files
+        )
+    ]
+    if extras:
+        raise ValueError(f"Unexpected films {extras}")
+    return files
 
 
 def variant_review(films, parts):

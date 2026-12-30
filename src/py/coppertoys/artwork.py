@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from math import isfinite, pi
 from zipfile import ZipFile
@@ -11,7 +12,11 @@ from gerbonara.utils import MM, approximate_arc
 from shapely import LineString, Point, Polygon, box, get_parts, union_all
 from shapely.affinity import rotate, scale
 
-from .native_films import _LAYER_FILMS, _drill, _gerber
+from .native_films import _LAYER_FILMS, _drill, _gerber, _inner_films
+
+
+def _open_archive(archive):
+    return nullcontext(archive) if isinstance(archive, ZipFile) else ZipFile(archive)
 
 
 def _shape(prim, tolerance):
@@ -71,7 +76,7 @@ def film_geometry(archive, side, kind, *, arc_error=0.001):
 
     if not isfinite(arc_error) or arc_error <= 0:
         raise ValueError("Invalid arc tolerance")
-    with ZipFile(archive) as z:
+    with _open_archive(archive) as z:
         spec = _LAYER_FILMS[side][kind]
         if z.namelist().count(spec[0]) != 1:
             raise ValueError("Expected one native film")
@@ -81,17 +86,14 @@ def film_geometry(archive, side, kind, *, arc_error=0.001):
 
 def inner_copper(archive, layers):
     """Read Pro inner films in physical order, keyed by saved copper layer ID."""
-    expected = {
-        f"Gerber_InnerLayer{i}.G{i}": (f"InnerLayer{i}", layer)
-        for i, layer in enumerate(layers[1:-1], start=1)
-    }
+    specs = _inner_films(layers)
     images = {}
-    with ZipFile(archive) as z:
+    with _open_archive(archive) as z:
         names = [name for name in z.namelist() if name.startswith("Gerber_InnerLayer")]
-        if sorted(names) != sorted(expected):
+        if sorted(names) != sorted(name for name, _ in specs.values()):
             raise ValueError("Unexpected, missing or duplicate inner copper film")
-        for name, (label, layer) in expected.items():
-            film, _ = _gerber(z, (name, label), stack=layers)
+        for layer, spec in zip(layers[1:-1], specs.values(), strict=True):
+            film, _ = _gerber(z, spec, stack=layers)
             images[layer] = gerber_geometry(film)
     return images
 
@@ -159,7 +161,7 @@ def aperture_map(image, targets, *, omitted=()):
 
 def drill_geometry(archive, role):
     """Return native Excellon hole extents as (x, y, width, height) including slots."""
-    with ZipFile(archive) as z:
+    with _open_archive(archive) as z:
         film, _ = _drill(z, role)
     result = []
     for item in film.objects:
@@ -219,7 +221,7 @@ def drill_operations(archive, role):
 
     from .native_films import _DRILL_FILMS
 
-    with ZipFile(archive) as z:
+    with _open_archive(archive) as z:
         film, _ = _drill(z, role)
     result = []
     for i, raw in enumerate(film.objects):

@@ -86,6 +86,26 @@ For a proposed default, `ctc profile plan --explain` or `profiles.plan_pcb(..., 
 
 For submitted measurements, `ctc profile check "$PROFILE" --scope pcb --path "$TARGET" --facts "$FACTS" --explain` or `profiles.check_intent(..., explain=True)` adds a comparison per candidate. Follow a row's route and rule context to the net, layer, peer and regions. Separate hard limits from preferences. Keep missing context visible. Verify submitted measurements and assertions against the board before relying on them.
 
+## Check a selected fabrication process
+
+Use an editable Design Profile and a matching saved project and native check. Pass the same process and assembly plan mappings to both calls. See [production checks](production.md) for the export and variant.
+
+```python
+from coppertoys import inspection, profiles
+
+agreement = profiles.compare_process(
+    profile_path, manifest, check=check, process=process, variant=parts,
+)
+for row in agreement["failed"] + agreement["unresolved"]:
+    print(row["check"], row["layer"], row.get("net"), row["reason"])
+
+dfm = inspection.inspect_process(manifest, check, films, profile=process, variant=parts)
+```
+
+The first call works offline without films. Compare `desired`, `saved`, `native` and `supplier` in each row's units. Follow `evidence` for the process revision, source, input hashes and fit decisions. A service preference such as `coupon-preferred` leaves the selected service unresolved. Read `copperOz` by physical layer position. The `copperMm` rows preserve actual thickness readings. Converting nominal weights requires supplier evidence.
+
+For example, a `gap` limit with `"pair": ["track", "via"]` and `"relation": "different"` compares the different-net clearance on the requested layer. A stricter minimum is compatible. Review missing rules, uncertain mappings and thresholds within the stated uncertainty. Keep object exceptions separate from the board rules. Only the second call measures exported artwork. Neither check grants fabrication approval.
+
 ## Confirmation checklist
 
 | Topic | Include in the decision |

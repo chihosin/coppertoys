@@ -3,6 +3,7 @@
 from collections import defaultdict
 from itertools import pairwise
 from math import atan2, degrees, dist, hypot
+from urllib.parse import urlsplit
 
 from shapely import LineString, Point, STRtree, get_parts, union_all
 from shapely.ops import nearest_points
@@ -378,13 +379,10 @@ _CHECKS = {
 }
 
 
-def inspect_layers(board, images, drills, profile, *, sections=None):
-    """Check selected physical layers. Caller-supplied images have no archive binding."""
-    evidence = {
-        "board": board.evidence,
-        "profile_sha256": digest(profile),
-        "profile": profile.get("id"),
-    }
+def _process_layers(profile, layer_ids):
+    """Validate the selected process identity, board layers and exceptions."""
+    source = profile.get("source")
+    url = urlsplit(source) if isinstance(source, str) else None
     if (
         profile.get("units") != "mm"
         or not all(
@@ -401,28 +399,35 @@ def inspect_layers(board, images, drills, profile, *, sections=None):
                 "rules",
             )
         )
-        or not profile["source"].startswith(("https://", "http://"))
+        or not url
+        or not source.startswith(("https://", "http://"))
+        or not url.hostname
+        or any(c.isspace() for c in source)
     ):
         raise ValueError("Missing process identity, units or source")
+    if not isinstance(profile.get("layers"), dict) or any(
+        type(k) is not int and not (isinstance(k, str) and k.isdecimal())
+        for k in profile["layers"]
+    ):
+        raise ValueError("Unidentified process stack")
     layers = {int(k): v for k, v in profile["layers"].items()}
     if (
         len(layers) != len(profile["layers"])
-        or set(layers) != set(board.layers)
+        or set(layers) != set(layer_ids)
         or any(
-            v["role"] != ("outer" if k in (1, 2) else "inner")
-            or not dimension(v["oz"], positive=True)
+            not isinstance(v, dict)
+            or v.get("role") != ("outer" if k in (1, 2) else "inner")
+            or not dimension(v.get("oz"), positive=True)
             for k, v in layers.items()
         )
     ):
         raise ValueError("Unidentified process stack")
-    index = FeatureIndex.from_board(board)
-    rows, unknown, excluded = [], [], []
-    rules = profile["rules"]
     exceptions = profile.get("exceptions", ())
     for item in exceptions:
         if (
             item.get("check") not in _CHECKS
-            or item.get("layer") not in board.layers
+            or type(item.get("layer")) is not int
+            or item.get("layer") not in layer_ids
             or not isinstance(item.get("objects"), list)
             or not item["objects"]
             or not all(item["objects"])
@@ -430,12 +435,17 @@ def inspect_layers(board, images, drills, profile, *, sections=None):
             or not item["reason"].strip()
         ):
             raise ValueError("Invalid process exception")
+    return layers
+
+
+def _process_rules(profile, layer_ids, *, images=None, drills=()):
+    """Resolve rule scopes before any optional film measurements."""
     scopes = set()
-    for rule in rules:
+    for rule in profile["rules"]:
         check = rule["check"]
         layer = rule["layer"]
         limit = dimension(rule["minimum"], positive=True)
-        error = dimension(rule.get("uncertainty", 0))
+        dimension(rule.get("uncertainty", 0))
         base = {
             "check": check,
             "layer": layer,
@@ -461,9 +471,8 @@ def inspect_layers(board, images, drills, profile, *, sections=None):
         if (
             check not in _CHECKS
             or type(layer) is not int
-            or layer not in board.layers
-            or layer not in images
-            or not images[layer].get("copper")
+            or layer not in layer_ids
+            or (images is not None and not images.get(layer, {}).get("copper"))
             or set(rule)
             - {"layer", "check", "minimum", "uncertainty"}
             - allowed.get(check, set())
@@ -487,7 +496,7 @@ def inspect_layers(board, images, drills, profile, *, sections=None):
                 )
             )
         ):
-            unknown.append(dict(base, reason="unknown scope or missing copper"))
+            yield dict(base, reason="unknown scope or missing copper")
             continue
         scope = (
             check,
@@ -500,6 +509,28 @@ def inspect_layers(board, images, drills, profile, *, sections=None):
         if scope in scopes:
             raise ValueError("Conflicting process rules")
         scopes.add(scope)
+        yield base
+
+
+def inspect_layers(board, images, drills, profile, *, sections=None):
+    """Check selected physical layers. Caller-supplied images have no archive binding."""
+    evidence = {
+        "board": board.evidence,
+        "profile_sha256": digest(profile),
+        "profile": profile.get("id"),
+    }
+    _process_layers(profile, board.layers)
+    index = FeatureIndex.from_board(board)
+    rows, unknown, excluded = [], [], []
+    rules = profile["rules"]
+    exceptions = profile.get("exceptions", ())
+    for base in _process_rules(profile, board.layers, images=images, drills=drills):
+        if "reason" in base:
+            unknown.append(base)
+            continue
+        rule = base["rule"]
+        check, layer, limit = base["check"], base["layer"], base["minimum"]
+        error = rule.get("uncertainty", 0)
         count = 0
         for data in _measure(
             board,

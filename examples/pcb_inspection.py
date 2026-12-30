@@ -5,7 +5,7 @@ import itertools
 import json
 from pathlib import Path
 
-from coppertoys import inspection, quality
+from coppertoys import inspection, profiles, quality
 from coppertoys.copper import CopperBoard, Trace, Via
 from coppertoys.design import Pad
 from coppertoys.dfm import inspect_layers
@@ -88,6 +88,42 @@ def synthetic():
     }
 
 
+def delivery_review(bundle, design_profile, labels, font, minimum, *, four_layer=False):
+    manifest, check, films, profile, variant = bundle
+    source = manifest, check, films
+    process = json.loads(profile.read_bytes())
+    parts = json.loads(variant.read_bytes())
+    omitted = [ref for ref, part in parts["parts"].items() if part["fit"] == "dnp"]
+    lettering = {"silk_font": font, "minimum_silk_iou": minimum}
+    report = inspection.inspect_design(
+        *source,
+        artwork=True,
+        allow_four_layer=four_layer,
+        variant=variant,
+        dnp=omitted,
+        **lettering,
+    )
+    legend = inspection.inspect_legend(
+        *source, labels=json.loads(labels.read_bytes()), **lettering
+    )
+    agreement = profiles.compare_process(
+        design_profile,
+        manifest,
+        check=check,
+        process=process,
+        variant=parts,
+    )
+    measurements = inspection.inspect_process(*source, profile=process, variant=parts)
+    return inspection.summarize_delivery(
+        report,
+        required=("native", "artwork", "legend", "assembly", "process", "agreement"),
+        legend=legend,
+        process=measurements,
+        agreement=agreement,
+        variant=variant,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -96,8 +132,29 @@ def main():
         type=Path,
         metavar=("MANIFEST", "CHECK", "FILMS", "PROFILE", "VARIANT"),
     )
+    parser.add_argument(
+        "--delivery",
+        nargs=4,
+        metavar=("DESIGN", "LABELS", "FONT", "MINIMUM_IOU"),
+        help="Include strict artwork, independent lettering and process agreement",
+    )
+    parser.add_argument("--allow-four-layer", action="store_true")
     args = parser.parse_args()
-    if args.bundle:
+    if args.allow_four_layer and not args.delivery:
+        parser.error("--allow-four-layer requires --delivery")
+    if args.delivery:
+        if not args.bundle:
+            parser.error("--delivery requires --bundle")
+        design, labels, font, minimum = args.delivery
+        result = delivery_review(
+            args.bundle,
+            Path(design),
+            Path(labels),
+            Path(font),
+            float(minimum),
+            four_layer=args.allow_four_layer,
+        )
+    elif args.bundle:
         manifest, check, films, profile, variant = args.bundle
         result = inspection.inspect_process(
             manifest,

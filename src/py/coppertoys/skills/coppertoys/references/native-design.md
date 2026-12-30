@@ -39,6 +39,34 @@ Append `--apply "$NEW_DIR"` only with authorization and a correct diff. Choose a
 - Record the baseline on a dedicated copy with `native.examine`. Baseline unconnected nets are allowed. Separate existing issues from new ones and hard constraints from optimization metrics. Write checks and counterexamples first. Record conflicts between factory capabilities and rules as blockers. Never relax rules to pass.
 - Keep component groups, topology, layer transitions, obstacles, branch construction, parameter search and scoring in project scripts. Shapely is suitable. Retain inputs, script versions, parameters, units, assumptions, random seeds and tool versions.
 
+### Compare two saved revisions
+
+Use one Board and one PCB per folder. Their UUIDs must match across revisions.
+Run [compare_revisions.py](https://github.com/chihosin/coppertoys/blob/main/examples/compare_revisions.py) from a checkout.
+Omit `--native-checks` for a saved-only comparison.
+
+```sh
+python examples/compare_revisions.py "$OLD_MANIFEST" "$NEW_MANIFEST" --native-checks "$OLD_CHECK" "$NEW_CHECK"
+```
+
+`before.compare_revision(after, native_checks=(old_check, new_check))` reads each full
+`native-check/2` receipt against its own folder digest. Inspect `before` and `after`
+for the digest, target IDs, PCB revision metadata, sheet IDs and any native status.
+An empty sheet list means PCB-only coverage.
+
+Read `changes` for the subject, changed fields and both saved values.
+A null side marks an addition or removal. Coordinates retain native units.
+Terminal rows identify the sheet occurrence, component and pin. Their `peers`
+include the terminal itself. Check `names` and `pads` separately.
+Review `unresolved` before drawing conclusions about a reused reference or an unknown record.
+Request explicit correspondence for ambiguous identities. Check `rules` for pinned scope changes,
+coverage and unresolved selectors. Use `PCB.compare_rules` for the full per-net report.
+
+For a [change review](https://github.com/chihosin/coppertoys/blob/main/docs/sdk/pcb-inspection.md#review-the-impact-of-a-revision), add `--impact` to the example. Use `inspection.change_impact(delta, requirements=old_bindings, delivery=old_summary)` to identify affected work. Pass pairs for a variant, profile or process comparison. Check `impacts` for direct dependencies and broader risks, then compare `recheck` with the current evidence. Historical receipts remain tied to the prior revision. A changed layout still needs a decision within the designer's delegated scope.
+
+Use `design.diff(other)` for unsaved previews on a shared baseline.
+A revision comparison never authorizes edits or validates an earlier receipt against the new project.
+
 ## 2. Place components by pad
 
 `Design` uses the document origin, mm, Y down and counterclockwise angles. Native records typically use mils and Y up. Normalized placement snapshots use the canvas origin. Supply the PCB path, reference, physical pin number, target center, angle and movable reference set.

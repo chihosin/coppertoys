@@ -821,6 +821,21 @@ class EasyEDADesign:
             if left.get(k) != right.get(k)
         ]
 
+    def compare_revision(
+        self,
+        other: EasyEDADesign,
+        *,
+        native_checks: tuple[Path | str, Path | str] | None = None,
+    ) -> dict:
+        """Compare two saved revisions of one Board and PCB without authorizing edits.
+
+        Supply the earlier and later native-check/2 paths together. Use diff()
+        for unsaved actions on a common baseline.
+        """
+        from ._revision import compare_revision
+
+        return compare_revision(self, other, native_checks)
+
     def updates(self) -> dict[str, bytes]:
         """Return lossless changed members after verifying the source folder."""
         self.assert_current()

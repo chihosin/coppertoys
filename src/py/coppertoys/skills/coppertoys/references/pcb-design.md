@@ -25,6 +25,36 @@ If the placement decision is open, [show the placement before routing](placement
 | Analog sampling | Check source, input filtering, sampling conditions, voltage reference and return paths. Mark shared impedance with noisy loops. |
 | High current | Check copper thickness, local necks, pads, via groups and loop voltage drop against load and duty cycle. Support temperature rise claims with thermal boundary conditions and calculations or measurements. |
 
+## Measure a sourced requirement
+
+Use `profiles.resolve_requirements(manifest, requests, profile=profile, variant=parts)` to bind a list of requests to saved endpoints. The optional profile selects DESIGN.md. The optional variant is a complete assembly plan mapping. Check `unresolved` for ambiguous names, NC pins, omitted links and conflicting limits.
+
+Run `quality.measure_requirements(project, bound, evidence=check)` with the matching `Project.read(manifest)`. Supply a native-check/2 receipt or its path after refill. Omit `evidence` to inspect saved copper. In a source checkout, run `python examples/circuit_requirements.py MANIFEST REQUESTS` with a JSON array like this one.
+
+```json
+[{
+  "id": "local-supply",
+  "kind": "bypass",
+  "roles": {"load": "U2.4", "supply": "C8.1", "return": "C8.2"},
+  "settings": {"return_layer": 2},
+  "limit": {"metric": "supply_length_mm", "maximum": 2.0},
+  "source": "Drawing B, note 4",
+  "strength": "required"
+}]
+```
+
+Replace every example value with a project decision. Use `preferred` for advisory limits. If a name is ambiguous, supply a selector such as `{"instance":"sch_$root","component":"uid","pin":"4","pad":"local-id"}`. Use `links` for references that must be fitted. State operating assumptions in `conditions`. A null condition leaves the request unresolved. Use `scope.regions` and `scope.layer` for rule lookup only.
+
+| Kind | Roles | Measurements |
+| --- | --- | --- |
+| `path` | `start`, `end` | `length_mm`, `min_width_mm`, `unreferenced_mm` |
+| `bypass` | `load`, `supply`, `return` | `supply_length_mm`, `return_length_mm` to the first connected exit via, excluding its barrel |
+| `differential` | `positive_start`, `positive_end`, `negative_start`, `negative_end` | `skew_mm`, `unreferenced_mm`, `parallel_fraction` |
+
+Check pair polarity against the PCB. If the PCB declares neither net as paired, require both profile nets to be differential and supply the pairing explicitly. For `parallel_fraction`, supply a minimum fraction and `width_mm`, `gap_mm` and `band_mm` in `settings`. For `unreferenced_mm`, name the `reference` net and map signal to reference layer IDs in `reference_layers` for a multilayer board.
+
+Inspect `evaluated`, `failed`, `advisory` and `unresolved` together. A caller's `via_length_mm` can guide the path search. Only a dimensioned stack verifies barrel depth. Resolve branches and parallel routes before claiming a unique path. Keep missing return evidence open even when supply length meets its limit. No trace measurement proves impedance, current capacity or EMI performance.
+
 ## Measure RF placement
 
 - Follow the fitted path from module pin to antenna. Mark series and shunt order, component orientation, junctions, ground terminals and return vias. Trace both sides of omitted series parts separately. Include pads and stubs still connected to the main path. Require circuit evidence for symmetry or length matching.

@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 
 from coppertoys.transaction import publish_directory
 
+_FOUR_LAYER_QUALIFIED = False
+
 
 def register(commands):
     native = commands.add_parser(
@@ -24,7 +26,22 @@ def register(commands):
     export.add_argument("--plan", type=Path, required=True)
     export.add_argument("--variant", required=True)
     export.add_argument(
-        "--verify", action="store_true", help="Recompute and compare an existing output"
+        "--allow-four-layer",
+        action="store_true",
+        help="Reserved. Four-layer export and verification are disabled pending independent qualification.",
+    )
+    export.add_argument(
+        "--silk-font", type=Path, help="Static monospaced TrueType font for board text"
+    )
+    export.add_argument(
+        "--minimum-silk-iou",
+        type=float,
+        help="Minimum glyph overlap in (0, 1]. Requires --silk-font.",
+    )
+    export.add_argument(
+        "--verify",
+        action="store_true",
+        help="Recompute and compare an existing output with the same inputs and options",
     )
     for command in (native, export):
         command.add_argument("--path", type=Path, required=True)
@@ -57,11 +74,12 @@ def dispatch(args):
         return result
 
 
-def _package_files(project, check, films, plan, variant):
+def _package_files(project, check, films, plan, variant, **artwork_options):
     from hashlib import sha256
     from io import BytesIO
     from zipfile import BadZipFile, ZipFile, ZipInfo
 
+    from coppertoys import EasyEDAError
     from coppertoys.assembly import (
         CPL_FIELDS,
         JLC_FIELDS,
@@ -85,8 +103,18 @@ def _package_files(project, check, films, plan, variant):
     mechanical = [p.ref for p in parts if not p.in_bom and p.fit == "manual"]
     try:
         result, members = checked_artwork(
-            project, check, films, dnp=dnp, mechanical=mechanical, variant=decision
+            project,
+            check,
+            films,
+            dnp=dnp,
+            mechanical=mechanical,
+            variant=decision,
+            **artwork_options,
         )
+    except ModuleNotFoundError as error:
+        if error.name != "fontTools":
+            raise
+        raise EasyEDAError("MISSING_EXTRA", "Install coppertoys[typeface].") from error
     except BadZipFile as error:
         raise ValueError("Invalid manufacturing archive") from error
     by_ref = {p.ref: p for p in parts}
@@ -143,35 +171,62 @@ def package(args):
 
     from .assembly import _publish
 
+    if args.allow_four_layer and not _FOUR_LAYER_QUALIFIED:
+        raise ValueError(
+            "Four-layer export and verification are disabled pending independent qualification"
+        )
+    if (args.silk_font is None) != (args.minimum_silk_iou is None):
+        raise ValueError("Supply --silk-font and --minimum-silk-iou together")
     project = Project.read(args.path)
     if (
-        args.out.resolve().is_relative_to(project.manifest.parent.resolve())
+        ".." in args.out.parts
+        or args.out.resolve().is_relative_to(project.manifest.parent.resolve())
         or args.out.is_symlink()
     ):
         raise ValueError("Select output outside the project")
     if not args.verify and os.path.lexists(args.out):
         raise FileExistsError(str(args.out))
-    # Freeze untrusted evidence once. Review and deliver the same bytes.
+    sources = []
+
+    def freeze(source, target):
+        data = source.read_bytes()
+        target.write_bytes(data)
+        sources.append((source, target))
+        return data
+
     with TemporaryDirectory() as tmp:
-        check = Path(tmp) / "check.json"
-        check.write_bytes(args.against.read_bytes())
-        films = Path(tmp) / "films"
+        root = Path(tmp)
+        check = root / "check.json"
+        freeze(args.against, check)
+        films = root / "films"
         films.mkdir()
-        receipt = (args.films / "receipt.json").read_bytes()
+        receipt = freeze(args.films / "receipt.json", films / "receipt.json")
         sealed = verified(decode(receipt), "native-films/2")
         if "ipc.xml" in sealed["files"]:
-            (films / "ipc.xml").write_bytes((args.films / "ipc.xml").read_bytes())
-        (films / "receipt.json").write_bytes(receipt)
+            freeze(args.films / "ipc.xml", films / "ipc.xml")
         for name in ("gerber.zip", "bom.csv", "placements.csv"):
-            (films / name).write_bytes((args.films / name).read_bytes())
+            freeze(args.films / name, films / name)
+        plan = freeze(args.plan, root / "variant.json")
+        options = {}
+        if args.allow_four_layer:
+            options["allow_four_layer"] = True
+        if args.silk_font is not None:
+            font = root / "silk.ttf"
+            freeze(args.silk_font, font)
+            options.update(silk_font=font, minimum_silk_iou=args.minimum_silk_iou)
         files, report = _package_files(
-            project, check, films, args.plan.read_bytes(), args.variant
+            project, check, films, plan, args.variant, **options
         )
+        for source, snapshot in sources:
+            if source.read_bytes() != snapshot.read_bytes():
+                raise ValueError(f"Input changed during review: {source}")
     if project_digest(project.manifest) != project.digest:
         raise ValueError("Project changed during review")
     if args.verify:
         if {p.name for p in args.out.iterdir()} != files.keys() or any(
-            (args.out / k).is_symlink() or (args.out / k).read_bytes() != v
+            (args.out / k).is_symlink()
+            or not (args.out / k).is_file()
+            or (args.out / k).read_bytes() != v
             for k, v in files.items()
         ):
             raise ValueError("Production package or evidence differs")

@@ -61,7 +61,12 @@ def region(shape):
 
 
 def keepouts(design):
-    for owner, layer, kinds, area in design.keepouts():
+    for _, owner, layer, kinds, area in identified_keepouts(design):
+        yield owner, layer, kinds, area
+
+
+def identified_keepouts(design):
+    for uid, owner, layer, kinds, area in design._keepout_rows():
         if not kinds or kinds - {
             "TRACK",
             "VIA",
@@ -73,7 +78,7 @@ def keepouts(design):
             "PAD",
         }:
             raise ValueError("Unknown or empty prohibition")
-        yield owner, layer, kinds, region(area)
+        yield uid, owner, layer, kinds, region(area)
 
 
 def reservations(design, reserved):

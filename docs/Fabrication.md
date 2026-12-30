@@ -51,7 +51,7 @@ IPC-2581B includes outlines, stackup, layers, holes, slots, placements, footprin
 
 ## Pro capture and verified production packages
 
-Prepare a closed local copy of a single-board two-layer project and a passing [`native-check/2` receipt](NativeDesign.md) for the same revision. The SDK verifies the export session in `HALF_OFFLINE` mode. On Pro 4.1.140 the global desktop mode can stay `ONLINE`. `CLIENT` points to Pro, `CHECK` to the receipt and `PLAN` to the complete assembly plan named `pilot`.
+Prepare a closed local copy of a single-board project and a passing [`native-check/2` receipt](NativeDesign.md) for the same revision. The SDK verifies the export session in `HALF_OFFLINE` mode. On Pro 4.1.140 the global desktop mode can stay `ONLINE`. `CLIENT` points to Pro, `CHECK` to the receipt and `PLAN` to the complete assembly plan named `pilot`. The commands below use the two-layer default.
 
 ```sh
 .venv/bin/ctc native-fab --client "$CLIENT" --path "$MANIFEST" --against "$CHECK" -o out/films
@@ -61,7 +61,15 @@ Prepare a closed local copy of a single-board two-layer project and a passing [`
 
 `native-fab` verifies the active target, runs full PCB DRC and captures the native Gerber ZIP, BOM, placement table and `native-films/2` receipt. `--ipc2581c` requests Rev C from Pro. Empty responses or `{}` stop publication. Never substitute independently generated Rev B.
 
-`export` checks receipt binding, schematic and PCB connections, copper, holes, outline, mask, paste, silk overlap, BOM coverage, placement sides and angles. Output includes audited films, grouped JLC BOM, placements, original plan, optional verified Rev C and `manifest.json`. Resolve manual assembly, DNP, mechanical exclusions, missing codes and ERC warnings before ordering. The SDK supports [per-layer multilayer through-hole review](Stackup.md) separately. This package accepts two layers only. Legacy routing jobs retain their own export flow.
+`export` checks receipt binding, schematic and PCB connections, copper, holes, outline, mask, paste, silk overlap, BOM coverage, placement sides and angles. Output includes audited films, grouped JLC BOM, placements, original plan, optional verified Rev C and `manifest.json`. Resolve manual assembly, DNP, mechanical exclusions, missing codes and ERC warnings before ordering. Legacy routing jobs retain their own export flow.
+
+### Select the stack and check printed text
+
+Production packages currently support two layers only. Both `ctc export` and `ctc export --verify` reject `--allow-four-layer` until independent four-layer qualification is complete. Use the [SDK stack review](Stackup.md) to inspect inner films and through drills separately.
+
+To check printed board `STRING` records on a two-layer board, supply both `--silk-font` and `--minimum-silk-iou`. Install `coppertoys[typeface]` for this optional check. Use the exact static monospaced TrueType face and an agreed minimum intersection over union greater than zero and at most one. See the [export and verification example](../examples/README.md#verify-a-production-package).
+
+Choose a new directory outside the project. Run `--verify` with the same inputs and options. It repeats strict review and compares every output byte without replacing the directory. Keep the font, comparison limit and review evidence separately. The production manifest records package hashes and member names. Different limits can produce identical files. A matching package does not establish supplier acceptance.
 
 ## Inspect an order against a process profile
 

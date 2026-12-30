@@ -10,6 +10,9 @@ from zipfile import BadZipFile
 
 from coppertoys import EasyEDAError, Project, __version__
 from coppertoys._access import probe_access, programming_paths
+from coppertoys._delivery_summary import summarize_delivery
+from coppertoys._impact import change_impact
+from coppertoys._legend import inspect_legend
 from coppertoys.copper import CopperBoard, CopperEvidenceError, copper_issues
 from coppertoys.delivery import ArtworkConflict, checked_artwork, review
 from coppertoys.eprj3 import decode, inventory
@@ -34,11 +37,13 @@ from coppertoys.quality import (
 )
 
 __all__ = [
+    "change_impact",
     "encode",
     "explain_check",
     "inspect_bundle",
     "inspect_design",
     "inspect_films",
+    "inspect_legend",
     "inspect_native",
     "inspect_process",
     "main",
@@ -47,6 +52,7 @@ __all__ = [
     "probe_access",
     "programming_paths",
     "receipt",
+    "summarize_delivery",
 ]
 
 
@@ -72,7 +78,12 @@ def parse(argv):
     parser.add_argument(
         "--artwork",
         action="store_true",
-        help="compare two-layer profile, mask and stencil with independent artwork",
+        help="compare profile, mask and stencil with independent artwork",
+    )
+    parser.add_argument(
+        "--allow-four-layer",
+        action="store_true",
+        help="allow two positive inner signal layers with --artwork",
     )
     parser.add_argument(
         "--variant", type=Path, help="external assembly plan for BOM and paste review"
@@ -189,6 +200,10 @@ def _validate(args):
             raise ValueError("thresholds must be finite non-negative millimetres")
     if bool(args.pair) != (args.tolerance_mm is not None):
         raise ValueError("supply --pair and --tolerance-mm together")
+    if type(args.allow_four_layer) is not bool or (
+        args.allow_four_layer and not args.artwork
+    ):
+        raise ValueError("Supply --allow-four-layer with --artwork")
     if (args.silk_font is not None or args.minimum_silk_iou is not None) and (
         not args.artwork
         or args.silk_font is None
@@ -507,6 +522,7 @@ def inspect_films(result, args, project, *, variant=None):
             dnp=args.dnp,
             mechanical=args.mechanical,
             variant=variant,
+            allow_four_layer=getattr(args, "allow_four_layer", False),
             silk_font=args.silk_font,
             minimum_silk_iou=args.minimum_silk_iou,
         )
@@ -560,7 +576,7 @@ def inspect_bundle(args):
             for k, v in vars(args).items()
             if not isinstance(v, Path)
             and k not in ("saved", "variant")
-            and (k != "artwork" or v)
+            and (k not in ("artwork", "allow_four_layer") or v)
             and (k not in ("silk_font", "minimum_silk_iou") or v is not None)
             and (
                 k
@@ -655,6 +671,7 @@ def inspect_bundle(args):
         ImportError,
         IndexError,
     ) as exc:
+        result.pop("artwork_sha256", None)
         if isinstance(exc, ArtworkConflict):
             result["film_conflicts"] = exc.conflicts
             if exc.review is not None:
@@ -683,6 +700,7 @@ def inspect_design(
     *,
     saved=None,
     artwork=False,
+    allow_four_layer=False,
     silk_font=None,
     minimum_silk_iou=None,
     variant=None,
@@ -705,7 +723,8 @@ def inspect_design(
     """Check a saved board, its native-check receipt and native-films directory.
 
     Pass the raw repour JSON path as saved to require a distinct second session.
-    Use artwork=True for independent two-layer mask, paste and profile review.
+    Use artwork=True for independent mask, paste and profile review.
+    Add allow_four_layer=True for two positive inner signal layers.
     Pass a variant JSON path in addition to explicit DNP and mechanical lists.
     Supply four REF.PIN strings in positive start/end, negative start/end order.
     Optional pair_geometry is (width_mm, gap_mm, band_mm, minimum_fraction).
@@ -723,6 +742,7 @@ def inspect_design(
         check=Path(check),
         films=Path(films),
         artwork=artwork,
+        allow_four_layer=allow_four_layer,
         silk_font=None if silk_font is None else Path(silk_font),
         minimum_silk_iou=minimum_silk_iou,
         variant=None if variant is None else Path(variant),

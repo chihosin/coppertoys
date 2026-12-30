@@ -65,6 +65,25 @@ If reopening reports only a DRC list difference, use `copper.violation_delta(bef
 
 ## Read text from the physical viewing side
 
+To check board strings even when another layer blocks strict artwork review, use the saved project, its native check and the matching export directory. Supply the exact font file and an agreed minimum intersection over union (IoU). Use the `design`, `films` and `typeface` extras.
+
+```python
+from coppertoys.inspection import inspect_legend
+
+legend = inspect_legend(
+    manifest, check, films,
+    labels=[{"layer": 4, "text": "EN"}, {"layer": 4, "text": "EN"}],
+    silk_font=ttf, minimum_silk_iou=limit,
+)
+print(legend["inventory"]["missing"])
+for row in legend["failed"] + legend["unresolved"]:
+    print(row)
+```
+
+Repeat an expected label for each occurrence. Omit `labels` to examine observed strings while leaving inventory coverage unresolved. For each board STRING, read the `glyph` and `direction` rows in `evaluated` together. Locate the object by `side`, `id` and `xy`. The glyph row gives the target `bounds` in top-view board mm when a comparison was possible.
+
+An IoU below the limit fails the glyph check. Only a distinguishable match to the reflected control yields `likely_reflected`. Symmetric glyphs, ambiguous matches, unsupported fonts and missing ink leave the direction unverified. Inspect the bottom film from the flipped physical view. Check stroke legibility, images and footprint markings separately. This check never flips text or grants export approval.
+
 Prefer `design.add_silk_text(label, xy, layer=4, font_path=ttf)` for new custom fonts. Supply the actual static monospaced Regular or Bold font and a single centered line. The call reads family and weight, checks required glyphs and writes native false when mirroring is omitted. It neither installs nor embeds fonts. Verify host availability and actual exports. Family names alone cannot confirm specific glyphs.
 
 `Design.add_silk_text` and `silkscreen` accept explicit boolean `mirror` for board STRING records. Legacy calls still default native mirror to true for new bottom text. In Pro 4.1.128, tested custom TrueType fonts undergo another flip during bottom export. Combining flips may reverse lettering. Test asymmetric strings at actual angles in a fresh copy. Verify the physical top view and the view after flipping the board over before batch generation. Never reverse existing labels independently or conceal export errors with coordinate transforms.

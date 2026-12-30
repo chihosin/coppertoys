@@ -67,7 +67,11 @@ for side, row in result["layers"].items():
 print(result["drills"], result["assembly"])
 ```
 
-Outer keys are `top` and `bottom`. For stack order 1, 15, 16, 2, inner files G1 and G2 map to `inner_15` and `inner_16` respectively. Check native order, Gerber settings, file numbering and headers. Resolve dark and clear polarities before comparing pre-drill fills, traces, layer-specific pads and retained rings at 0.003 mm registration tolerance. Matching unplated hole shapes on pre-drill films do not establish finished continuity. Check drill tables, outer `silk_mask_overlap`, assembly differences and source format errors separately. Even with zero excess or missing copper on every layer, [production packaging](Fabrication.md) accepts only reviewed two-layer boards.
+Outer keys are `top` and `bottom`. For stack order 1, 15, 16, 2, inner files G1 and G2 map to `inner_15` and `inner_16` respectively. Check native order, Gerber settings, file numbering and headers. Resolve dark and clear polarities before comparing pre-drill fills, traces, layer-specific pads and retained rings at 0.003 mm registration tolerance. Matching unplated hole shapes on pre-drill films do not establish finished continuity. Check drill tables, outer `silk_mask_overlap`, assembly differences and source format errors separately.
+
+The SDK can check a four-layer stack with two positive inner signal layers and through drills. For physical order 1, 19, 15, 2, G1 must represent layer 19 and G2 must represent layer 15. Swapped images, unsupported planes and unresolved drill spans block strict review.
+
+[Production packaging](Fabrication.md#select-the-stack-and-check-printed-text) still accepts two layers only. Both `ctc export` and `ctc export --verify` reject `--allow-four-layer` pending independent qualification, even after a successful SDK review.
 
 ## Coverage
 

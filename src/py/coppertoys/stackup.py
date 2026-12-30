@@ -197,6 +197,28 @@ class Stackup:
         )
 
 
+def _artwork_auxiliary(doc, native, stack):
+    """Require physical copper positions and identify allowed non-copper plot IDs."""
+    definitions = _layers(doc, "LAYER")
+    physical = _layers(doc, "LAYER_PHYS")
+    if stack.types != ("TOP", "SIGNAL", "SIGNAL", "BOTTOM"):
+        raise ValueError("Expected four copper layers with two SIGNAL inners")
+    if (
+        any(
+            layer not in physical or definitions[layer].get("use") is not True
+            for layer in stack.layers
+        )
+        or tuple(r["layerId"] for r in native["layers"] if r.get("kind") == "copper")
+        != stack.layers
+    ):
+        raise ValueError("Unverified physical copper order")
+    return {
+        layer
+        for layer, row in definitions.items()
+        if row.get("use") is True and row["layerType"] not in COPPER
+    }
+
+
 def through_span(row, layers, identity):
     """Require a dimensioned stack for multilayer stitching vias."""
     measured = isinstance(layers, Stackup)

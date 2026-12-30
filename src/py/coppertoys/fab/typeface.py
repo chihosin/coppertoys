@@ -161,8 +161,13 @@ def silk_paths(font_path, row, pose):
     return tuple(paths)
 
 
-def silk_match(paths, ink):
-    """Absolute, unscaled intersection-over-union in a label's board-space window."""
+def silk_match(paths, ink, *, reflection=None):
+    """Compare unscaled board-space ink, optionally testing a reflected pose.
+
+    The reflected control flips the physical view about the saved anchor.
+    Check symmetry separately in the text's own frame. Moving a symmetric
+    glyph to the other side of a left or right anchor cannot prove direction.
+    """
     from shapely import Polygon
 
     expected = Polygon()
@@ -170,6 +175,22 @@ def silk_match(paths, ink):
         expected = expected.symmetric_difference(Polygon([v[:2] for v in path]))
     if not expected.area or not expected.is_valid:
         raise ValueError("Invalid silk contour")
+    match = _overlap(expected, ink)
+    if reflection is not None:
+        from shapely.affinity import rotate, scale
+
+        origin = reflection.x, reflection.y
+        opposite = scale(expected, xfact=-1, origin=origin)
+        match["reflected"] = _overlap(opposite, ink)
+        upright = rotate(expected, reflection.angle, origin=origin)
+        flipped = scale(upright, xfact=-1)
+        match["symmetry_iou"] = (
+            upright.intersection(flipped).area / upright.union(flipped).area
+        )
+    return match
+
+
+def _overlap(expected, ink):
     actual = ink.intersection(expected.envelope.buffer(0.02))
     return {
         "iou": expected.intersection(actual).area / expected.union(actual).area,

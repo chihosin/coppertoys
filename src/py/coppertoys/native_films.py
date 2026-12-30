@@ -56,7 +56,22 @@ def _film_manifest(raw: bytes, filename: str, item_count: int) -> dict:
     }
 
 
-def _gerber(archive: ZipFile, specification: tuple[str, str], *, stack=None):
+def _inner_films(layers):
+    """Map each physical inner ordinal to its Pro extension, member and label."""
+    return {
+        f"G{i}": (f"Gerber_InnerLayer{i}.G{i}", f"InnerLayer{i}")
+        for i in range(1, len(layers) - 1)
+    }
+
+
+def _gerber(
+    archive: ZipFile,
+    specification: tuple[str, str],
+    *,
+    stack=None,
+    auxiliary=None,
+    expected_layer=None,
+):
     from gerbonara import GerberFile
 
     filename, layer = specification
@@ -69,19 +84,69 @@ def _gerber(archive: ZipFile, specification: tuple[str, str], *, stack=None):
         )
     if stack is not None:
         prefix = "G04 Layer Configs: "
-        headers = [line for line in text.splitlines() if line.startswith(prefix)]
-        if len(headers) != 1 or not headers[0].endswith("*"):
+        headers = [
+            line for line in text.splitlines() if line.startswith(prefix.rstrip())
+        ]
+        if (
+            len(headers) != 1
+            or not headers[0].startswith(prefix)
+            or not headers[0].endswith("*")
+        ):
             raise _error(f"{filename} lacks a unique stack declaration.")
         try:
             order = tuple(map(int, headers[0][len(prefix) : -1].split(",")))
         except ValueError as exc:
             raise _error(f"Invalid stack declaration in {filename}.") from exc
+        if auxiliary is not None and (
+            len(order) != len(set(order)) or set(order) - set(stack) - auxiliary
+        ):
+            raise _error(f"{filename} has unknown or repeated stack layers.")
         if tuple(n for n in order if n in stack) != tuple(stack):
             raise _error(f"{filename} differs from the native copper stack.")
-    film = GerberFile.from_string(text, filename=Path(filename))
+    if expected_layer is not None:
+        functions = re.findall(r"TF[.]FileFunction,([^*]*)[*]", text)
+        allowed = {expected_layer.function}
+        if expected_layer.role == "CONDUCTOR":
+            allowed.add(expected_layer.function + ",Signal")
+        if functions and (len(functions) != 1 or functions[0] not in allowed):
+            raise _error(f"{filename} has a conflicting file function.")
+        polarity = "Negative" if expected_layer.role == "SOLDERMASK" else "Positive"
+        polarities = re.findall(r"TF[.]FilePolarity,([^*]*)[*]", text)
+        if (polarities and polarities != [polarity]) or re.search(
+            r"IPNEG\s*[*]", text, re.IGNORECASE
+        ):
+            raise _error(f"{filename} has conflicting polarity.")
+    try:
+        film = GerberFile.from_string(text, filename=Path(filename))
+    except SyntaxError as exc:
+        raise _error(f"Cannot parse {filename}: {exc}") from exc
     if not film.objects:
         raise _error(f"{filename} contains no graphical objects.")
     return film, _film_manifest(raw, filename, len(film.objects))
+
+
+def _check_through_headers(raw, role, layer_count):
+    """Check optional drill attributes against the physical copper ordinals."""
+    filename, layer = _DRILL_FILMS[role]
+    text = raw.decode("utf-8")
+    rows = [line.strip() for line in text.splitlines()]
+    plated = role != "non_plated"
+    classification = "PLATED" if plated else "NON_PLATED"
+    function = (
+        f"Plated,1,{layer_count},PTH" if plated else f"NonPlated,1,{layer_count},NPTH"
+    )
+    attributes = re.findall(r"TF[.]FileFunction,([^*\r\n]*)", text)
+    if (
+        [line for line in rows if line.startswith(";Layer:")] != [f";Layer: {layer}"]
+        or [line for line in rows if line.startswith(";TYPE=")]
+        != [f";TYPE={classification}"]
+        or len(attributes) > 1
+        or any(
+            not re.fullmatch(function + r"(?:,(?:Drill|Rout|Mixed))?", value.strip())
+            for value in attributes
+        )
+    ):
+        raise _error(f"{filename} has conflicting drill plating or span.")
 
 
 def _drill(archive: ZipFile, role: str):
@@ -101,7 +166,10 @@ def _drill(archive: ZipFile, role: str):
         raise _error(
             f"{filename} has a mismatched drill header or missing Excellon terminator."
         )
-    film = ExcellonFile.from_string(text, filename=Path(filename))
+    try:
+        film = ExcellonFile.from_string(text, filename=Path(filename))
+    except SyntaxError as exc:
+        raise _error(f"Cannot parse {filename}: {exc}") from exc
     if not film.objects or any(
         obj.aperture.plated is not plated for obj in film.objects
     ):

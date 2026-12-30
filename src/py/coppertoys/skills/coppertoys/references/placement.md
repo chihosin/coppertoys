@@ -46,3 +46,26 @@ def fitted_poses(design, fitted, *, omitted=()):
 Inspect `original_score`, `score`, `evaluated` and `feasible` where useful. `placed = place(source)` leaves the source intact. `placed.poses` covers just the search subset. Use `fitted_poses(placed.design, fitted, omitted=dnp)` with an independently reconciled inventory for the preview and [placement facts](layout-rules.md#record-the-reviewed-positions). The example uses component anchors in the document frame, X right and Y down. Express outline and overlays in the same frame. Account separately for mechanical items without footprints and for pads left by omitted parts.
 
 Deliver the [unrouted placement for review](placement-review.md) for placement-only work or an open decision. For routing already in scope, continue within prior acceptance or explicit delegation.
+
+## Measure a cut before routing
+
+Use `planning.measure_channels` with `coppertoys[design]`. Select a straight cut across the opening, in board mm. Supply the reviewed `LayoutRules` and the nets that must fit together. For the six-part example above, inspect the gap between A.1 and C.1.
+
+```python
+from coppertoys import planning
+
+def openings(design, rules):
+    return planning.measure_channels(design, rules=rules, sections=[
+        {"id": "socket", "layer": 1, "cut_mm": [(2, 3.7), (2, 5.3)],
+         "kind": "ordinary", "nets": ["P", "N"]},
+    ])
+```
+
+Inspect each row in `evaluated`. The 0.6 mm gap between the pads is the largest opening. The two 0.1 mm gaps at the ends cannot extend it. Check `points`, `limits` and all `intervals` before moving a part. Retain pads of omitted parts. Even same-net copper and point contacts split the cut.
+
+- For ordinary tracks, `required_mm` uses `signal_channel_mm` at the preferred width. A negative `margin_mm` means the preferred bundle falls short. Compare `minimum_mm` at the minimum track width. A shortfall there fails this cut. The comparison tolerance is 1e-9 mm.
+- For a pair, set `kind` to `"pair"`. Supply two ordered nets, both `widths_mm`, the edge gap `gap_mm`, the two outside clearances `outer_mm` in cut order and their `source`. These are hard requirements.
+- Set `reserved` to a mapping of copper layers to polygons. Use `edge_mm` for an extra protected rim around the outline and its cutouts. The measurement removes both before comparing the opening with the full bundle. Include the two outer clearances only in the bundle. Track and copper prohibitions block space. Via-only and mechanical prohibitions need separate checks.
+- Pass ordinary rule `regions` as rows with `id`, `layer`, polygon `area` and `rules`. Supply all applicable regions. A crossing, conflicting overlap, pair in a regional scope or unresolved saved selector leaves the margin unknown. Check effective rules by net, peer and layer before drawing conclusions.
+
+Keep the candidate and settings digests with the measurements. Compare other eligible exits. A clear cut says nothing about off-cut clearance, bends, return continuity, refill or the whole route.

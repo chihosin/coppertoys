@@ -5,6 +5,7 @@ external router or creates physical evidence. Refill and inspect separately.
 """
 
 from ._space import ViaSpec
+from .channels import measure_channels
 from .paths import PairRoute, Route, differential_route, route
 from .placement import Placement, optimize_placement, pose_grid
 from .planes import PowerZone, Stitch, power_pour, return_corridors, stitch_return
@@ -17,6 +18,7 @@ __all__ = [
     "Stitch",
     "ViaSpec",
     "differential_route",
+    "measure_channels",
     "optimize_placement",
     "pose_grid",
     "power_pour",

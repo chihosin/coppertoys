@@ -135,3 +135,43 @@ returns_and_cables = quality.emc_review(board, signals=signals, transitions=tran
 - Declare each device and mode separately. Use the current EasyEDADesign and match the requirement’s `instance` to the terminal sheet path. Repeated pad numbers require a local pad ID. Each required role names a pin and alternate access paths. Each fitted link must name two distinct pins on its own reference. Recompute probe results after any board, variant, mask or fixture change. The programming check compares the copper and terminal digest and any supplied variant name. Include firmware and reset-state evidence. Use `CopperBoard.from_project` and supply the result of `delivery.review` from the same project as `reviewed_films`. Keep enclosure operation and programming tests separate.
 - Bind each polarity template to the package drawing, revision and marked pin. Supply local template, search region and body. Normalize both native placements and supplier CPL to board coordinates, side, pin and angle first. Preserve the supplier zero correction as `offset`. Review hidden, ambiguous or missing marks on actual films and confirm the factory preview.
 - Declare both reference region IDs for transitions. Supply the signal layer mapping so that each incident trace can be checked against its selected plane. Use closed perimeters with exclusions in arc-length coordinates. A wrapping exclusion can cross zero. Include connector and load endpoints in `fitted`. Trace cables through each fitted filter’s own pins and the connector return. A geometric report cannot establish EMC compliance.
+
+## Compare unrouted placements
+
+[Placement channels](../../examples/placement_channels.py) compares alternative poses on the same board. `planning.measure_channels(design, sections=cuts, rules=rules, reserved=areas)` measures continuous openings across each specified line in board mm. Compare the limiting objects and signed margin with the requested tracks and spaces. Two smaller disjoint openings cannot serve a wider group. A viable cut gives no route between distant pads. Keep connector sweeps, fitted heights, local priorities and the final choice in the project.
+
+## Measure selected circuits
+
+[The circuit example](../../examples/circuit_requirements.py) accepts a JSON array of sourced limits. Use endpoints that resolve to one sheet instance, component, pin and physical pad. Inspect lookup failures before relying on a measurement.
+
+```python
+from coppertoys import Project, profiles, quality
+
+bound = profiles.resolve_requirements(
+    manifest, requests, profile=design_profile, variant=parts,
+)
+results = quality.measure_requirements(Project.read(manifest), bound, evidence=proof)
+```
+
+Pass a matching `native-check/2` mapping as `proof`, or omit evidence to inspect saved copper. Look for `unresolved` when paths branch, additional copper changes the possible routes, a required part is absent or a pad remains ambiguous. A selected component link expresses intent. The path still needs physical evidence. Length, skew and reference coverage do not establish impedance or signal integrity.
+
+## Review the impact of a revision
+
+Use [compare_revisions.py](../../examples/compare_revisions.py) for saved projects with the same single Board and PCB identities. The two optional receipts must each match their own project. Inspect `changes`, `rules` and `unresolved` before deciding how far to extend a recheck.
+
+```sh
+python examples/compare_revisions.py "$BEFORE" "$AFTER" --impact --variants "$OLD_PLAN" "$NEW_PLAN"
+```
+
+```python
+from coppertoys import inspection
+
+delta = before.compare_revision(after, native_checks=(old_check, new_check))
+impact = inspection.change_impact(
+    delta, requirements=old_bindings, placement=old_decision,
+    delivery=(old_summary, new_summary), variants=(old_plan, new_plan),
+    profiles=(old_design, new_design), processes=(old_process, new_process),
+)
+```
+
+Pass a single historical requirement binding, placement review or [delivery summary](application-check.md#summarize-delivery-evidence), or pass a before and after pair. Profiles are DESIGN.md paths or loaded profiles. Plans and processes accept JSON paths or mappings. Omit unrelated inputs. A missing member of an explicit pair stays unresolved. A changed fit can affect assembly, access and a selected path without any board edit. A neighboring return plane change can justify a broader review even when no endpoints changed. Read each reason in `impacts` and the combined `recheck` list. The comparison never modifies the design, transfers an approval or runs those checks.

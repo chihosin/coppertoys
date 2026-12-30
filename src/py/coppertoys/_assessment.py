@@ -2,12 +2,27 @@
 
 import hashlib
 import json
+import re
 from math import isfinite
 
 
 def digest(value):
     raw = json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def bind_identity(target, key, value):
+    if key == "minimum_silk_iou":
+        if type(value) not in (int, float) or not 0 < value <= 1:
+            raise ValueError("Invalid delivery IoU")
+    elif (
+        not isinstance(value, str)
+        or not value
+        or (key.endswith("_sha256") and not re.fullmatch("[0-9a-f]{64}", value))
+    ):
+        raise ValueError(f"Invalid delivery identity: {key}")
+    if target.setdefault(key, value) != value:
+        raise ValueError(f"Mismatched delivery identity: {key}")
 
 
 def dimension(value, *, positive=False):

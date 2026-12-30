@@ -50,9 +50,22 @@ Supply the original JSON saved by `examine(..., repour=True)` during the first r
 
 `reopen.sessions` records both sessions. If the pre-refill project is available, use `pcb.verify_refill(before, final, saved, reopened["report"])` to verify unrelated records stayed intact. The first two arguments are Project objects and the last two parsed dictionaries.
 
-## Verify two-layer artwork and reference ground gaps
+## Verify artwork and reference ground gaps
 
-Use `--artwork` or `artwork=True` for independent outline, mask and paste geometry comparisons. artwork_sha256 identifies the native files checked. This requires complete native inspection and two-layer evidence. Keep strict failures and use `delivery.review` for layer diagnosis. Without this option only routine film readback runs.
+Use `--artwork` or `artwork=True` for strict two-layer review. This checks native copper, drills and assembly and compares the outline, masks and paste against independently generated geometry. Without this option the checker runs routine film readback.
+
+For four copper layers, add `--allow-four-layer`. The example includes the required font and minimum overlap for board silk strings. Omit both font options on a board without strings. Set the limit to the project's acceptance criterion.
+
+```sh
+python -IB -m coppertoys.inspection "$MANIFEST" "$CHECK" "$FILMS" \
+  --artwork --allow-four-layer --silk-font "$TTF" --minimum-silk-iou "$MIN_IOU"
+```
+
+In Python use `inspect_design(..., artwork=True, allow_four_layer=True)` or `delivery.checked_artwork(..., allow_four_layer=True)`. Pass `silk_font` and `minimum_silk_iou` together when required.
+
+Both inner layers must be positive `SIGNAL` images with through drills. Enabled copper IDs, saved physical positions, native stack and Gerber layer declarations must agree. For physical order `1, 19, 15, 2`, `Gerber_InnerLayer1.G1` maps to `films.layers.inner_19` and `Gerber_InnerLayer2.G2` to `films.layers.inner_15`. Check missing and excess copper before drilling. A removed inner via land leaves the through drill intact. The checker compares slot endpoints and tool diameter separately.
+
+Strict review rejects planes, uncertain via spans, conflicting copper polarity, missing or duplicate members and unexpected four-layer files. On success, `artwork_sha256` identifies the selected native bytes. On failure, keep the diagnostic and use `delivery.review` for layer measurements. A successful comparison does not qualify a board for manufacture.
 
 With a reference net, reference_obstacles lists foreign-net primitives and holes directly overlapping gaps by signal and routing layer. Each entry gives the reference layer in layer and overlap in area. Openings, clearance, overhang and missing planes may leave no overlapping conductor. Always check reference coverage even with an empty list.
 
@@ -157,3 +170,41 @@ The CLI and `inspection.inspect_design` share optional parameters. Combine them 
 | `--minimum-rail-mm2 NET LAYER AREA` | `minimum_rail_mm2=[(net, layer, area)]` | `rail.NET.LAYER` checks actual fill union in mm² on the specified net and layer after subtracting drills. Existing net and layer without fill count as zero |
 
 Without a routing limit, findings remain warnings. Unknown nets or layers, unresolved routes and missing courtyards enter `missing`. Explicit nets and reference layers are still required to check return paths. See [local planning](../../src/py/coppertoys/skills/coppertoys/references/planning.md) for the full workflow.
+
+## Summarize delivery evidence
+
+Choose the checks that matter for the handoff. The full reports remain the source of measurements.
+This example uses a named assembly plan with no omitted or mechanical parts, a process specification in mm and a separately prepared list of board strings. Keep repeat entries in the list, such as two occurrences of `{"layer":4,"text":"GND"}`. Use the same variant file and the same font for all relevant checks.
+
+```python
+import json
+from coppertoys import inspection, profiles
+
+parts = json.loads(variant_path.read_bytes())
+source = manifest, check, films
+lettering = {"silk_font": face, "minimum_silk_iou": agreed_limit}
+application = inspection.inspect_design(
+    *source, variant=variant_path, artwork=True,
+    allow_four_layer=include_inner_signals, **lettering,
+)
+legend = inspection.inspect_legend(*source, labels=expected, **lettering)
+process = inspection.inspect_process(*source, profile=limits, variant=parts)
+agreement = profiles.compare_process(
+    design_profile, manifest, check=check, process=limits, variant=parts,
+)
+brief = inspection.summarize_delivery(
+    application, required=("native", "artwork", "assembly", "legend", "process", "agreement"),
+    variant=variant_path, legend=legend, process=process, agreement=agreement,
+)
+```
+
+Use `reopen` to request separate save and readback sessions. Supply `saved` to the application check for that evidence. An attached agreement also joins a requested process review. A variant's original byte hash and its normalized mapping hash have different meanings. Supplying the path lets the summary check both. Different evidence identities raise an error. A missing receipt leaves combined film conclusions unresolved, even if another source measured the same board.
+
+Read `failed`, `unresolved`, `advisory` and `excluded` together. For each example, follow the JSON pointer in its named source. An application failure can have both a stage pointer and a more specific location such as `/film_conflicts/top/silk_mask_hits/0`. Their counts describe different things. Set `examples_per_check=0` for counts without pointers. An evaluated family can have failures. The summary does no geometry work and cannot authenticate an edited report or grant approval.
+
+Run the [bundle example](../../examples/pcb_inspection.py) with `design,profile,films,typeface` installed. It accepts a plan with SMT, manual and DNP choices. For separate mechanical exclusions call the SDK with the explicit list. Add `--allow-four-layer` for the limited four-layer review. The example prints the short view. Keep the detailed results in your project when using pointers.
+
+```sh
+python examples/pcb_inspection.py --bundle "$MANIFEST" "$CHECK" "$FILMS" "$PROCESS" "$PLAN" \
+  --delivery "$DESIGN" "$LABELS" "$FONT" "$MINIMUM_IOU"
+```

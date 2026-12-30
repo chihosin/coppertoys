@@ -70,6 +70,21 @@ bash examples/review.sh "$MANIFEST" "$OUT/review"
 
 The first command prints the project summary. Append `--net` for an exact net name. For multiple boards, also supply `--board` and a UUID. The review package reads local files and produces drawings, clickable references and diagnostics. Existing directories are rejected. See [manufacturing notes](../docs/Fabrication.md) to compare copper, drills and production files.
 
+## Verify a production package
+
+Use a closed two-layer copy with [matching native evidence](../docs/Fabrication.md#pro-capture-and-verified-production-packages). Set `CHECK` to the check receipt, `FILMS` to the capture directory and `PLAN` to the full assembly plan named `pilot`. This example checks printed board text. Set `FONT` to its exact static monospaced TrueType file. The sample uses 0.85 for minimum IoU. Substitute your agreed overlap limit.
+
+```sh
+ctc export --path "$MANIFEST" --against "$CHECK" --films "$FILMS" \
+  --plan "$PLAN" --variant pilot --out "$OUT/production" \
+  --silk-font "$FONT" --minimum-silk-iou 0.85
+ctc export --path "$MANIFEST" --against "$CHECK" --films "$FILMS" \
+  --plan "$PLAN" --variant pilot --out "$OUT/production" \
+  --silk-font "$FONT" --minimum-silk-iou 0.85 --verify
+```
+
+Omit both silk options if the board has no silkscreen strings. Compare `members` in `manifest.json` with the files in `gerber.zip`. Check manual parts separately because the machine placement table includes only SMT parts. For a [four-layer board](../docs/Stackup.md), use the SDK review. Four-layer packaging and verification remain disabled.
+
 ## Pair a mounting hole
 
 Use the [mounting hole workflow](../docs/NativeDesign.md#pair-a-pcb-mounting-hole-with-the-schematic) to select the page and a free anchor. Set DIGEST and PAGE from the saved project index. This preview leaves the original project untouched.

@@ -9,6 +9,7 @@ from shapely import union_all
 from ._assembly_geometry import body_clearance, mounting_clearance, pad_connections
 from ._copper_review import copper_notches, track_coverage
 from ._notches import artwork_pad_notches, pad_notches
+from ._requirement_measurements import measure_requirements
 from ._review_checks import pour_connections, silk_inventory
 from ._review_view import review_svg
 from ._routes import bypass_paths, emc_review, route_inventory
@@ -25,6 +26,7 @@ __all__ = [
     "courtyard_clearance",
     "decoupling",
     "emc_review",
+    "measure_requirements",
     "mounting_clearance",
     "pad_connections",
     "pad_entries",

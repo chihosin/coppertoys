@@ -51,3 +51,17 @@ def review_socket(design, plug_span_mm, legend):
 ```
 
 With a 1.0 mm span the plug clears C. At 1.4 mm it intrudes 0.10 mm into C's courtyard, despite the same bare spacing. Report this as a potential obstruction. An unknown span leaves the check open. A legend of N instead of P at A.1 is a separate finding. For real connectors use oriented drawings, actual tolerances and the swept volume. Resolve approved aliases against the pinout before reporting a label mismatch.
+
+## Compare signal space with insertion clearance
+
+With `coppertoys[design]`, run [placement_channels.py](https://github.com/chihosin/coppertoys/blob/main/examples/placement_channels.py) from the checkout.
+
+```sh
+python examples/placement_channels.py
+```
+
+Read the table in top-view mm. J1 stays at (4, 1). The synthetic power and return reservations each occupy 1 mm of both cuts. The pair needs 0.78 mm. Moving R1 north by 0.7 mm increases pair margin by 0.7 mm and reduces the plug gap by 0.7 mm. Both proposals remain on the frontier. The south proposal improves both measurements over the rotated proposal. No score selects or approves a placement.
+
+Adapt the plug sweep, fitted body drawings, population and [cuts](placement.md#measure-a-cut-before-routing) to the project. Use the same demand set for each candidate. Group ordinary tracks sharing one opening into a single bundle. Leave other shared openings unresolved until you can demonstrate simultaneous clearance. The example excludes incomplete candidates from comparison and retains their known measurements.
+
+Check height and enclosure evidence before reporting a plug conflict. A missing fixture height leaves access unknown. The example assumes a plug that sweeps along the board surface. Its planar gap cannot establish probe access, programming access or a complete route. Keep the proposal separate from the [placement decision](layout-rules.md#record-the-reviewed-positions).
