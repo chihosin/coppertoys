@@ -244,6 +244,13 @@ def test_late_mode_change_or_export_failure_releases_only_owned_session(films, s
     assert error.value.code == (
         "CLIENT_TIMEOUT" if stage == "failure" else "INVALID_MODE"
     )
+    assert error.value.desktop_context == {
+        "stage": "invoke" if stage == "failure" else "mode",
+        "bridge": "borrowed",
+        "attempts": 1,
+        "session_acquired": True,
+        "cleanup": "closed",
+    }
     assert not out.exists()
     assert any(c[:2] == ["session", "close"] for c in host.calls)
     if stage in ("open", "after_inspect"):
@@ -267,6 +274,8 @@ def test_reject_mismatched_input_before_open(films, field, code):
     with pytest.raises(EasyEDAError) as error:
         export()
     assert error.value.code == code and not out.exists()
+    if code == "TARGET_MISMATCH":
+        assert error.value.desktop_context["stage"] == "identity"
     assert not any(c[0] in ("mode", "open") for c in host.calls)
 
 
@@ -313,6 +322,13 @@ def test_legacy_desktop_without_a_known_mode_cannot_open_a_project(films):
     with pytest.raises(EasyEDAError) as error:
         export()
     assert error.value.code == "BRIDGE_DISCONNECTED" and not out.exists()
+    assert error.value.desktop_context == {
+        "stage": "preflight",
+        "bridge": "unknown",
+        "attempts": 0,
+        "session_acquired": False,
+        "cleanup": "no_owned_session",
+    }
     assert not any(c[:2] == ["open", "--path"] for c in host.calls)
 
 
@@ -469,9 +485,107 @@ def test_native_check_wait_failure(films, tmp_path, monkeypatch, capsys, outcome
     assert main([*args, "--out", str(out)]) == 1
     error = json.loads(capsys.readouterr().out)["error"]
     assert error["code"] == code
+    details = error["diagnostics"]
+    assert details["stage"] == (
+        "invoke" if outcome in ("request", "process") else "consistency"
+    )
+    assert details["bridge"] == "borrowed" and details["attempts"] == 1
+    assert details["session_acquired"] is True and details["cleanup"] == "closed"
     if code.startswith("SCHEMATIC_"):
         assert error["diagnostics"]["page"] == "root"
         assert error["diagnostics"]["consistency"] == waits
         assert "waitForAllDocsConsistent" in error["message"]
     assert not out.exists() and json.dumps(host.rows) == initial
+    assert not list((tmp_path / "state").rglob("*.json"))
+
+
+def test_native_identity_failure_survives_receipt_cleanup_error(
+    films, tmp_path, monkeypatch, capsys
+):
+    from coppertoys._cli import main
+    from test_schematic import fixture
+
+    host, _, _, _ = films
+    initial = json.dumps(host.rows)
+    path = fixture(tmp_path / "source")
+    out = tmp_path / "check-failed.json"
+    receipts = tmp_path / "state" / "sessions"
+    unlink = Path.unlink
+
+    def fail_receipt_removal(file, **kwargs):
+        if file.parent == receipts:
+            raise PermissionError("receipt removal failed")
+        return unlink(file, **kwargs)
+
+    def run(args, **kwargs):
+        if args[1] != "invoke" or not any(x.endswith("native.js") for x in args):
+            return host.run(args, **kwargs)
+        value = {
+            "json": json.dumps({"project": "other", "board": "board", "pcb": "pcb"})
+        }
+        return subprocess.CompletedProcess(
+            args, 0, json.dumps({"ok": True, "value": value}), ""
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(Path, "unlink", fail_receipt_removal)
+    args = ["--client", str(tmp_path / "Pro"), "native-check", "--path", str(path)]
+    assert main([*args, "--out", str(out)]) == 1
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == "INCOMPLETE_DESIGN"
+    assert error["diagnostics"] == {
+        "manufacturing": "blocked",
+        "stage": "identity",
+        "bridge": "borrowed",
+        "attempts": 1,
+        "session_acquired": True,
+        "cleanup": "failed",
+    }
+    assert not out.exists() and json.dumps(host.rows) == initial
+    assert len(list(receipts.glob("*.json"))) == 1
+    assert sum(cmd[:2] == ["session", "close"] for cmd in host.calls) == 1
+
+
+@pytest.mark.parametrize("mismatch", ["board", "target"])
+def test_profile_capture_identity_retains_task_facts(
+    films, tmp_path, monkeypatch, mismatch
+):
+    from coppertoys.profiles.capture import capture_board
+
+    host, _, _, _ = films
+    initial = json.dumps(host.rows)
+    path = tmp_path / "board" / "seed.eprj3"
+
+    def run(args, **kwargs):
+        if args[1] != "invoke":
+            return host.run(args, **kwargs)
+        if any(x.endswith("read.js") for x in args):
+            live = {
+                "uuid": "other" if mismatch == "board" else "B",
+                "name": "A",
+                "pcbs": [{"uuid": "P"}],
+            }
+            value = {
+                "boards": [live],
+                "project": {"uuid": "project"},
+                "client_version": host.version,
+            }
+        else:
+            assert mismatch == "target" and any(x.endswith("profile.js") for x in args)
+            value = {"json": json.dumps({"project": "other"})}
+        return subprocess.CompletedProcess(
+            args, 0, json.dumps({"ok": True, "value": value}), ""
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(ValueError, match="Profile") as caught:
+        capture_board(path, client=Client(tmp_path / "Pro"), workspace=tmp_path)
+    assert caught.value.desktop_context == {
+        "stage": "identity",
+        "bridge": "borrowed",
+        "attempts": 1,
+        "session_acquired": True,
+        "cleanup": "closed",
+    }
+    assert json.dumps(host.rows) == initial
     assert not list((tmp_path / "state").rglob("*.json"))

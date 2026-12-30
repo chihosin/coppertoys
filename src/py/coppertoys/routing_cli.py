@@ -25,6 +25,11 @@ def add_pcb_commands(
     )
     review.add_argument("--board", help="Board UUID. Required for multiple boards.")
     review.add_argument(
+        "--summary",
+        action="store_true",
+        help="Show counts and representative examples with pointers into the full review.",
+    )
+    review.add_argument(
         "--only",
         action="append",
         choices=("routing", "copper", "power", "silk"),
@@ -127,7 +132,7 @@ def add_pcb_commands(
 def dispatch_pcb(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if args.action == "review":
         try:
-            from .review import review_project
+            from .review import review_project, summarize_review
 
             def load(path):
                 if path is None:
@@ -146,6 +151,8 @@ def dispatch_pcb(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 labels=load(args.labels),
                 profile=args.profile,
             )
+            if args.summary:
+                result = summarize_review(result)
             return result, {"failed": 3, "incomplete": 2}.get(result["status"], 0)
         except ImportError as exc:
             raise EasyEDAError(

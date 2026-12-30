@@ -19,6 +19,9 @@ For agent behavior and placement decisions, see [Skill acceptance](SKILL_ACCEPTA
 
 ## Headless task cleanup
 
+- On an isolated host, test a private cold start and a borrowed bridge separately. For each, run one task, two sequential tasks, and two overlapping tasks. Use distinct fresh HALF_OFFLINE copies. Repeat with cancellation during open and after acquisition.
+- Record start and end times, the command sequence, the first failure, and any cleanup errors. Compare SDK `EasyEDAError.desktop_context` with the corresponding CLI diagnostics. Check the stage, bridge, open count, session acquisition, and cleanup against the independent trace. Keep full diagnostics private.
+- Compare opens, polls, closes, and stops with the same operation on the baseline. Check surviving sessions, ownership files, global mode, and original digests. A failed open must leave no successful check receipt. A missing session ID leaves editor resources unverified.
 - Record the pre-existing bridge socket and peer PID on macOS. Run a scoped inspection on a fresh copy, then repeat with cancellation. Verify the same service survives even when there were no other sessions. Check unrelated session identities and the source digest again.
 - In a separate test environment with Pro closed, test success, startup failure and cancellation. Record the private socket, server PID and final session list. Verify the private server exits gracefully only after the task releases its sessions. Verify the default endpoint never receives a stop.
 - In an isolated fixture, introduce a second agent, a visible window or a replacement socket before cleanup. Confirm the service and unrelated sessions survive. Never use a real user window for this test. Record skipped or inconclusive checks separately.

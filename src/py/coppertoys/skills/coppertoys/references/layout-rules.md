@@ -80,6 +80,12 @@ ctc profile placement --path "$TARGET" --profile "$PROFILE" --facts "$PLACEMENT"
 
 Use `--delegate` in place of `--approve` only when the user explicitly delegated this choice. The result distinguishes `delegated` from `confirmed`. Compare subsequent placements against `$REVIEWED/DESIGN.md` with the original project baseline and current candidate facts. Check `requiresPlacementReview` and `issues`. A stale project needs fresh facts. Keep the original reviewed baseline for permitted adjustments. Never automatically accept a new ID. The record grants no edit or manufacturing permission.
 
+## Explain a difference
+
+For a proposed default, `ctc profile plan --explain` or `profiles.plan_pcb(..., explain=True)` adds a `comparison` of targets, sources, readback and limits. A partial readback can establish a width while leaving mixed clearance values unresolved. A confirmed target can still conflict with the editor.
+
+For submitted measurements, `ctc profile check "$PROFILE" --scope pcb --path "$TARGET" --facts "$FACTS" --explain` or `profiles.check_intent(..., explain=True)` adds a comparison per candidate. Follow a row's route and rule context to the net, layer, peer and regions. Separate hard limits from preferences. Keep missing context visible. Verify submitted measurements and assertions against the board before relying on them.
+
 ## Confirmation checklist
 
 | Topic | Include in the decision |

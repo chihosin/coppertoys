@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ._desktop import EasyEDAError, string_value
+from ._desktop import EasyEDAError, _cleanup, _stage, string_value
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -146,6 +146,7 @@ def read_spec(path: str | Path) -> dict[str, Any]:
     return _parsed_spec(spec)
 
 
+@_stage("invoke")
 def _invoke(client: Client, session: str, **arguments: Any) -> dict[str, Any]:
     options = (
         {"timeout": 150}
@@ -195,21 +196,30 @@ def _require_exclusive(client: Client, path: Path, owned: str | None = None) -> 
 def _closed_project(
     client: Client, path: Path, *, require_half_offline: bool = False
 ) -> Iterator[str]:
-    if client._desktop.require_connection(allow_disconnected=True)["connected"]:
-        _require_exclusive(client, path)
+    with _stage("preflight"):
+        if client._desktop.require_connection(allow_disconnected=True)["connected"]:
+            _require_exclusive(client, path)
     if require_half_offline:
         session = client._open_project(
             path, require_half_offline=True, headless=True, allow_start=True
         )["session"]
     else:
         session = client.open_project(path)["session"]
+    failure = None
     try:
-        if not require_half_offline and client._owned_project_path(session) != path:
-            raise EasyEDAError("TARGET_MISMATCH", f"The writer did not open {path}.")
-        _require_exclusive(client, path, owned=session)
+        with _stage("identity"):
+            if not require_half_offline and client._owned_project_path(session) != path:
+                raise EasyEDAError(
+                    "TARGET_MISMATCH", f"The writer did not open {path}."
+                )
+            _require_exclusive(client, path, owned=session)
         yield session
+    except BaseException as error:
+        failure = error
+        raise
     finally:
-        client.close_project(session)
+        with _cleanup(failure):
+            client.close_project(session)
 
 
 def create_circuit_project(

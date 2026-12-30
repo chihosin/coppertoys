@@ -7,6 +7,7 @@ import json
 from collections.abc import Iterable
 from pathlib import Path
 
+from ._desktop import _IdentityError, _stage
 from .circuit import _closed_project
 from .client import Client, EasyEDAError
 from .eprj3 import Documents, Project, Stream, digest, inventory
@@ -106,6 +107,7 @@ def examine(
     )
 
 
+@_stage("consistency")
 def _require_consistency(result: dict, pages: list[str]) -> None:
     """Require a positive barrier for each live sheet, independent of netlist checks."""
     waits = result.get("consistency", {})
@@ -210,10 +212,10 @@ def _examine(
             or result.get("board") != board["title"]
             or result.get("pcb") != pcb["uuid"]
         ):
-            raise ValueError("Native target or schematic page mismatch")
+            raise _IdentityError("Native target or schematic page mismatch")
         _require_consistency(result, pages)
         if "failedPage" in result or sorted(result["sheets"]) != pages:
-            raise ValueError("Native target or schematic page mismatch")
+            raise _IdentityError("Native target or schematic page mismatch")
         result["session"] = session
         return result
 
@@ -430,28 +432,33 @@ def drc_passed(drc: dict) -> bool:
 
 
 def check_project(
-    client: Client, path: Path, out: Path, *, mechanical=()
+    client: Client, path: Path, out: Path, *, mechanical=(), explain: bool = False
 ) -> tuple[dict, int]:
     """Return (summary, exit_code) and save the complete native-check at out.
 
     Read the sealed receipt with read_check(out, Project.read(path)). Its
     report field contains the session, ruleSet, DRC, sheets and copper.
+    With explain=True, only the returned summary includes a breakdown.
     """
     return _write_project_check(
-        client, path, out, published_at=out, mechanical=mechanical
+        client, path, out, published_at=out, mechanical=mechanical, explain=explain
     )
 
 
 def _write_project_check(
-    client: Client, path: Path, out: Path, *, published_at: Path, mechanical=()
+    client: Client,
+    path: Path,
+    out: Path,
+    *,
+    published_at: Path,
+    mechanical=(),
+    explain=False,
 ) -> tuple[dict, int]:
     """Write the receipt with its final path, including when staging a bundle."""
     try:
         from .copper import CopperBoard, Design, copper_issues
     except ModuleNotFoundError as error:
-        raise EasyEDAError(
-            "MISSING_EXTRA", "Install coppertoys[design]."
-        ) from error
+        raise EasyEDAError("MISSING_EXTRA", "Install coppertoys[design].") from error
     root = path.resolve().parent
     if out.resolve().is_relative_to(root) or out.exists():
         raise EasyEDAError(
@@ -579,6 +586,16 @@ def _write_project_check(
             ensure_ascii=False,
             allow_nan=False,
         )
+    if explain:
+        from .inspection import explain_check
+
+        try:
+            explanation = explain_check(out, project)
+            if explanation["sha256"] != evidence["sha256"]:
+                raise ValueError("Native receipt changed after inspection")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EasyEDAError("INCOMPLETE_DESIGN", str(exc)) from exc
+        summary = {**summary, "breakdown": explanation["breakdown"]}
     return summary, 0 if passed else 3
 
 
@@ -690,24 +707,27 @@ def export_native(
         profile = json.loads(manifest.read_text())["profile"]
         (board,) = profile["boards"].values()
         (pcb,) = profile["pcbs"].values()
-        if (
-            board["title"] != report["board"]
-            or pcb["uuid"] != report["pcb"]
-            or pcb["board"] != board["uuid"]
-        ):
-            raise EasyEDAError(
-                "TARGET_MISMATCH", "Board or PCB differs from the checked project."
-            )
+        with _stage("identity"):
+            if (
+                board["title"] != report["board"]
+                or pcb["uuid"] != report["pcb"]
+                or pcb["board"] != board["uuid"]
+            ):
+                raise EasyEDAError(
+                    "TARGET_MISMATCH", "Board or PCB differs from the checked project."
+                )
         with _closed_project(client, manifest, require_half_offline=True) as session:
             target = {
                 "project": client.inspect_project(session)["project"]["uuid"],
                 "board": report["board"],
                 "pcb": report["pcb"],
             }
-            if not target["project"] or target["project"] != report["project"]:
-                raise EasyEDAError(
-                    "TARGET_MISMATCH", "Native check belongs to a different project."
-                )
+            with _stage("identity"):
+                if not target["project"] or target["project"] != report["project"]:
+                    raise EasyEDAError(
+                        "TARGET_MISMATCH",
+                        "Native check belongs to a different project.",
+                    )
             project = Project.read(manifest)
             require_copper(project, evidence)
             if not drc_passed(report["drc"]) or any(
@@ -741,7 +761,9 @@ def export_native(
             data["ipc"] = xml
     except EasyEDAError as error:
         if str(error).startswith("MISSING_EXPORT:"):
-            raise EasyEDAError("INCOMPLETE_EXPORT", str(error)) from error
+            failure = EasyEDAError("INCOMPLETE_EXPORT", str(error))
+            failure.diagnostics = error.diagnostics
+            raise failure from error
         raise
     except (KeyError, ValueError, TypeError, IndexError) as error:
         raise EasyEDAError("INCOMPLETE_EXPORT", str(error)) from error

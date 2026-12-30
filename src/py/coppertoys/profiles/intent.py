@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from pathlib import Path
 
-from ..eprj3 import Project, digest, inventory
+from ..eprj3 import Project, compact, digest, inventory
 from ..pcb_rules import _region_ids, _region_index, inspect_rules
 from ..stackup import MIL, copper_ids
 from .document import load_profile
@@ -35,135 +36,298 @@ def _number(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-def _check_width(rule, layer, width, name, failures, missing):
-    limits = rule.get("limits_mm", {}).get("width", [])
-    candidates = [v for v in limits if v["layer"] == layer]
-    if not candidates and len(limits) == 1 and limits[0]["layer"] == 1:
-        candidates = limits
-    if len(candidates) != 1 or not _number(width):
-        missing.append(name)
-        return
-    bounds = candidates[0]
-    if not bounds["min"] - 1e-10 <= width * MIL <= bounds["max"] + 1e-10:
-        failures.append(name)
+@dataclass
+class _Comparison:
+    candidate: str
+    rows: dict | None
+    route: int | None = None
+    context: int | None = None
+    scope: dict | None = None
+
+    def add(
+        self,
+        field,
+        observed,
+        relation,
+        *,
+        kind="limit",
+        rule_source="profile",
+        unit="mil",
+        **details,
+    ):
+        if self.rows is None:
+            return
+        row = {
+            "context": self.context,
+            "field": field,
+            "observed": observed,
+            "unit": unit,
+            "source": "submitted_assertion"
+            if kind == "assertion"
+            else "submitted_facts",
+            "rule_source": rule_source,
+            "kind": kind,
+            "relation": relation,
+            **details,
+        }
+        if self.scope is not None:
+            row["scope"] = self.scope
+        key = compact(row)
+        if key in self.rows:
+            self.rows[key]["count"] += 1
+        else:
+            self.rows[key] = dict(
+                row, candidate=self.candidate, route=self.route, count=1
+            )
+
+    def below(self, field, value, rule, minimum, *, preference=False):
+        below = value < minimum
+        if self.rows is None:
+            return below
+        self.add(
+            field,
+            value,
+            "below_minimum" if below else "within_limits",
+            rule=rule,
+            minimum=minimum,
+            kind="preference" if preference else "limit",
+        )
+        return below
+
+    def assertion(
+        self, field, observed, *, target=True, unit=None, rule_source="profile"
+    ):
+        if self.rows is None:
+            return
+        if observed is target or (target is not True and observed == target):
+            relation = "equal"
+        elif observed is None:
+            relation = "unknown"
+        else:
+            relation = "different"
+        self.add(
+            field,
+            observed,
+            relation,
+            kind="assertion",
+            unit=unit,
+            rule_source=rule_source,
+            target=target,
+            **({"missing": "assertion"} if relation == "unknown" else {}),
+        )
 
 
-def _route(route, report, layers, signal, failures, missing, preferences):
+def _unresolved_size(issue, kind, pair):
+    if "type" in issue:
+        return pair is None and issue["type"] == kind
+    if "pair" in issue:
+        return issue["pair"] == pair
+    return issue.get("source", {}).get("type") == "RULE_SELECTOR"
+
+
+def _route(route, report, layers, signal, failures, missing, preferences, comparison):
     effective = report["effective"]
     layer = route.get("layer")
-    if type(layer) is not int or layer not in layers:
+    disabled = type(layer) is not int or layer not in layers
+    if disabled:
         failures.append("disabled layer")
+        comparison.add(
+            "layer",
+            layer,
+            "different",
+            unit=None,
+            rule_source="saved",
+            target=list(layers),
+        )
     if report["unresolved"]:
         missing.append("unresolved rule selectors")
-    track = effective.get("TRACK", {})
-    width = route.get("widthMil")
-    _check_width(track, layer, width, "effective trace width", failures, missing)
-    for pair in report["pairs"].values():
-        _check_width(
-            pair["rule"], layer, width, "differential pair width", failures, missing
+        comparison.add(
+            "selectors",
+            None,
+            "unknown",
+            unit=None,
+            rule_source="saved",
+            missing="unresolved rule selectors",
         )
+
+    def saved_size(kind, bounds, field, value, name, pair=None):
+        if not bounds or not _number(value):
+            missing.append("effective " + name if kind == "RADIUS" else name)
+            relation = "unknown"
+        elif value * MIL < bounds["min"] - 1e-10:
+            failures.append(name)
+            relation = "below_minimum"
+        elif value * MIL > bounds["max"] + 1e-10:
+            failures.append(name)
+            relation = "above_maximum"
+        else:
+            relation = "within_limits"
+        if comparison.rows is None:
+            return
+        details = {"pair": pair} if pair is not None else {}
+        if disabled and field == "widthMil":
+            relation = "unknown"
+            details["missing"] = "disabled layer"
+        elif any(_unresolved_size(issue, kind, pair) for issue in report["unresolved"]):
+            relation = "unknown"
+            details["missing"] = "unresolved rule selectors"
+        elif not bounds:
+            details["missing"] = name
+        else:
+            details.update(
+                minimum=round(bounds["min"] / MIL, 9),
+                maximum=round(bounds["max"] / MIL, 9),
+            )
+            if relation == "unknown":
+                details["missing"] = "measurement"
+        comparison.add(
+            field, value, relation, rule_source="saved", rule=kind, **details
+        )
+
+    width = route.get("widthMil")
+    widths = [("TRACK", effective.get("TRACK", {}), "effective trace width", None)]
+    widths.extend(
+        ("DIFFER_ENTAIL", pair["rule"], "differential pair width", group)
+        for group, pair in report["pairs"].items()
+    )
+    for kind, rule, name, group in widths:
+        limits = rule.get("limits_mm", {}).get("width", [])
+        candidates = [v for v in limits if v["layer"] == layer]
+        if not candidates and len(limits) == 1 and limits[0]["layer"] == 1:
+            candidates = limits
+        bounds = candidates[0] if len(candidates) == 1 else None
+        saved_size(kind, bounds, "widthMil", width, name, group)
     if signal and _number(width):
-        if route.get("escape") is True:
-            if width < signal["escapeWidthMil"]:
+        escape = route.get("escape") is True
+        rule = "escapeWidthMil" if escape else "preferredWidthMil"
+        if comparison.below(
+            "widthMil", width, rule, signal[rule], preference=not escape
+        ):
+            if escape:
                 failures.append("escape width")
-            if (
-                signal.get("restorePreferredWidthAfterEscape", True)
-                and route.get("restored") is not True
-            ):
+            else:
+                preferences.append("below preferred width")
+        if escape and signal.get("restorePreferredWidthAfterEscape", True):
+            comparison.assertion("restored", route.get("restored"))
+            if route.get("restored") is not True:
                 failures.append("restore preferred width after escape")
-        elif width < signal["preferredWidthMil"]:
-            preferences.append("below preferred width")
     via = route.get("via")
     if via is not None:
-        if via.get("span") != [layers[0], layers[-1]] or via.get("type") != "through":
-            failures.append("unsupported via span")
+        span = [layers[0], layers[-1]]
+        for key, target in (("span", span), ("type", "through")):
+            if via.get(key) != target:
+                failures.append("unsupported via span")
+                comparison.add(
+                    "via." + key,
+                    via.get(key),
+                    "different",
+                    unit=None,
+                    rule_source="saved",
+                    target=target,
+                )
         limits = effective.get("RADIUS", {}).get("limits_mm", {})
         for key, kind in (("outerMil", "diameter"), ("drillMil", "drill")):
-            value = via.get(key)
-            if not _number(value) or kind not in limits:
-                missing.append("effective via " + kind)
-            elif (
-                not limits[kind]["min"] - 1e-10
-                <= value * MIL
-                <= limits[kind]["max"] + 1e-10
-            ):
-                failures.append("via " + kind)
+            saved_size("RADIUS", limits.get(kind), key, via.get(key), "via " + kind)
         if (
             all(_number(via.get(k)) for k in ("outerMil", "drillMil"))
             and via["outerMil"] <= via["drillMil"]
         ):
             failures.append("via ring")
     for key in ("pairs", "equal_length"):
-        if report[key] and route.get("verified", {}).get(key) is not True:
-            missing.append(key)
+        if report[key]:
+            proof = route.get("verified", {}).get(key)
+            comparison.assertion("verified." + key, proof, rule_source="saved")
+            if proof is not True:
+                missing.append(key)
 
 
-def _measured_targets(item, policy, targets, layers, failures, missing, preferences):
-    rules = targets.get("rules")
-    stack = targets.get("stackup")
-    if stack and len(layers) != len(stack["copperOz"]):
-        failures.append("stack layer count")
-    for role in targets:
-        proof = item.get("verified", {}).get(role)
-        if proof is not True:
-            (failures if proof is False else missing).append(role)
-    prefs = policy.get("layoutPreferences", {})
-    actual = item.get("measurements", {})
-    for name in ("powerDistribution", "assemblySides"):
-        if name in prefs and name in actual and prefs[name] != actual[name]:
-            preferences.append(name)
-    if "passivePackages" in prefs and set(actual.get("passivePackages", [])) - set(
-        prefs["passivePackages"]
-    ):
-        preferences.append("passivePackages")
-    special = policy.get("specialNets", {})
-    seen = set()
-    for route in item.get("routes", []):
-        name = route.get("net")
-        if not isinstance(name, str):
-            continue
-        seen.add(name)
-        spec = special.get(name, {})
-        proof = route.get("verified", {})
-        if "impedanceOhm" in spec and proof.get("impedanceOhm") != spec["impedanceOhm"]:
+def _route_targets(route, spec, rules, failures, missing, preferences, comparison):
+    name = route["net"]
+    proof = route.get("verified", {})
+    if "impedanceOhm" in spec:
+        comparison.assertion(
+            "verified.impedanceOhm",
+            proof.get("impedanceOhm"),
+            unit="ohm",
+            target=spec["impedanceOhm"],
+        )
+        if proof.get("impedanceOhm") != spec["impedanceOhm"]:
             (failures if "impedanceOhm" in proof else missing).append(
                 f"{name} impedance target"
             )
-        if (
-            "minimumWidthMil" in spec
-            and _number(route.get("widthMil"))
-            and route["widthMil"] < spec["minimumWidthMil"]
-        ):
-            failures.append(f"{name} minimum width")
-        if not rules:
-            continue
-        defaults = rules["defaults"]
+    width = route.get("widthMil")
+    if (
+        "minimumWidthMil" in spec
+        and _number(width)
+        and comparison.below(
+            "widthMil", width, "minimumWidthMil", spec["minimumWidthMil"]
+        )
+    ):
+        failures.append(f"{name} minimum width")
+    if not rules:
+        return
+    defaults = rules["defaults"]
+    for field, key in (
+        ("widthMil", "track_min_mil"),
+        ("trackClearanceMil", "track_clearance_mil"),
+        ("pourClearanceMil", "pour_clearance_mil"),
+    ):
+        value = route.get(field)
+        if not _number(value):
+            missing.append(field)
+            comparison.add(
+                field,
+                value,
+                "unknown",
+                rule=key,
+                minimum=defaults[key],
+                missing="measurement",
+            )
+        elif comparison.below(field, value, key, defaults[key]):
+            failures.append(f"project {field}")
+    via = route.get("via")
+    if via and all(_number(via.get(k)) for k in ("outerMil", "drillMil")):
+        outer, drill = via["outerMil"], via["drillMil"]
         for field, key in (
-            ("widthMil", "track_min_mil"),
-            ("trackClearanceMil", "track_clearance_mil"),
-            ("pourClearanceMil", "pour_clearance_mil"),
+            ("outerMil", "via_min_outer_mil"),
+            ("drillMil", "via_min_drill_mil"),
         ):
-            if not _number(route.get(field)):
-                missing.append(field)
-            elif route[field] < defaults[key]:
-                failures.append(f"project {field}")
-        via = route.get("via")
-        if via and all(_number(via.get(k)) for k in ("outerMil", "drillMil")):
-            outer, drill = via["outerMil"], via["drillMil"]
-            if (
-                outer < defaults["via_min_outer_mil"]
-                or drill < defaults["via_min_drill_mil"]
-            ):
+            if comparison.below(field, via[field], key, defaults[key]):
                 failures.append("project via minimum")
-            if (outer - drill) / 2 < rules["minimumAnnularRingMil"]:
-                failures.append("project annular ring")
-            if (outer, drill) != (defaults["via_outer_mil"], defaults["via_drill_mil"]):
-                preferences.append("preferred via size")
-    missing.extend(f"special net {name}" for name in special.keys() - seen)
+        ring = (outer - drill) / 2
+        key = "minimumAnnularRingMil"
+        if comparison.below("annularRingMil", ring, key, rules[key]):
+            failures.append("project annular ring")
+        target = [defaults["via_outer_mil"], defaults["via_drill_mil"]]
+        if [outer, drill] != target:
+            preferences.append("preferred via size")
+            comparison.add(
+                "via", [outer, drill], "different", kind="preference", target=target
+            )
 
 
-def check_intent(path, manifest, facts):
-    """Read project-script measurements. Never infer integrity from layer names."""
+def _rule_context(report, layer, explain):
+    context = {
+        "scope": report["scope"],
+        "layer": layer,
+        "effective": report["effective"],
+        "unresolved": report["unresolved"],
+    }
+    if explain and report["pairs"]:
+        context["pairs"] = {
+            name: {"nets": pair["length"]["nets"], "rule": pair["rule"]}
+            for name, pair in report["pairs"].items()
+        }
+    return context
+
+
+def check_intent(path, manifest, facts, *, explain=False):
+    """Rank submitted facts. With explain=True, group comparisons by rule and context.
+
+    Route and context indices refer to the submitted candidate and the returned rules.
+    Pair widths refer to the named declared pair in that context, independent of the submitted peer.
+    Verification flags are assertions supplied by the caller.
+    """
     profile = load_profile(path)
     project = Project.read(manifest)
     data = profile.data
@@ -213,17 +377,32 @@ def check_intent(path, manifest, facts):
         if not isinstance(name, str) or not name or name in results:
             raise ValueError("Expected unique candidate names")
         failures, missing, preferences = list(conflicts), [], []
-        _measured_targets(item, policy, targets, layers, failures, missing, preferences)
+        groups = {} if explain else None
+        comparison = _Comparison(name, groups)
+        stack = targets.get("stackup")
+        if stack and len(layers) != len(stack["copperOz"]):
+            failures.append("stack layer count")
+        prefs = policy.get("layoutPreferences", {})
+        actual = item.get("measurements", {})
+        for field in ("powerDistribution", "assemblySides"):
+            if field in prefs and field in actual and prefs[field] != actual[field]:
+                preferences.append(field)
+        if "passivePackages" in prefs and set(actual.get("passivePackages", [])) - set(
+            prefs["passivePackages"]
+        ):
+            preferences.append("passivePackages")
         if "layerRolesTopToBottom" in policy and len(
             policy["layerRolesTopToBottom"]
         ) != len(layers):
             failures.append("incompatible layer roles")
         proofs = item.get("verified", {})
         for field in (
+            *targets,
             *_PROOFS,
             *policy.get("requiresProjectRules", []),
             *(("outline",) if fixed else ()),
         ):
+            comparison.assertion("verified." + field, proofs.get(field))
             if proofs.get(field) is False:
                 failures.append(field)
             elif proofs.get(field) is not True:
@@ -255,38 +434,74 @@ def check_intent(path, manifest, facts):
                 failures.append("layer role mismatch")
         if not item.get("routes"):
             missing.append("route measurements")
-        for route in item.get("routes", []):
+        special = policy.get("specialNets", {})
+        seen = set()
+        for index, route in enumerate(item.get("routes", [])):
             net = route.get("net")
+            comparison = _Comparison(name, groups, index)
+            reason = None
             if not isinstance(net, str) or not net or "regions" not in route:
-                missing.append("net and region coverage")
-                continue
-            if not isinstance(route["regions"], list) or not all(
+                reason = "net and region coverage"
+            elif not isinstance(route["regions"], list) or not all(
                 isinstance(x, str) for x in route["regions"]
             ):
                 raise ValueError("Expected explicit region identities")
-            regions = _region_ids(region_index, route["regions"])
-            if regions is None:
-                missing.append("ambiguous region")
-                continue
-            key = (net, route.get("peer"), regions, route.get("layer"))
-            if key not in cache:
-                context_ids[key] = len(cache)
-                cache[key] = inspect_rules(
-                    pcb, net, key[1], regions, region_index=region_index
+            elif (regions := _region_ids(region_index, route["regions"])) is None:
+                reason = "ambiguous region"
+            else:
+                key = (net, route.get("peer"), regions, route.get("layer"))
+                if key not in cache:
+                    context_ids[key] = len(cache)
+                    cache[key] = inspect_rules(
+                        pcb, net, key[1], regions, region_index=region_index
+                    )
+                comparison.context = context_ids[key]
+                contexts.append(comparison.context)
+            if reason and explain:
+                comparison.scope = {
+                    key: route.get(key) for key in ("net", "peer", "regions", "layer")
+                }
+            if isinstance(net, str):
+                seen.add(net)
+                _route_targets(
+                    route,
+                    special.get(net, {}),
+                    targets.get("rules"),
+                    failures,
+                    missing,
+                    preferences,
+                    comparison,
                 )
-            report = cache[key]
-            contexts.append(context_ids[key])
+            if reason:
+                missing.append(reason)
+                if explain:
+                    sizes = [("TRACK", "widthMil", route.get("widthMil"))]
+                    if isinstance(via := route.get("via"), dict):
+                        sizes.extend(
+                            ("RADIUS", field, via.get(field))
+                            for field in ("outerMil", "drillMil")
+                        )
+                    for kind, field, value in sizes:
+                        comparison.add(
+                            field,
+                            value,
+                            "unknown",
+                            rule_source="saved",
+                            missing=reason,
+                            rule=kind,
+                        )
+                continue
             _route(
                 route,
-                report,
+                cache[key],
                 layers,
-                None
-                if net in policy.get("specialNets", {})
-                else policy["ordinarySignal"],
+                None if net in special else policy["ordinarySignal"],
                 failures,
                 missing,
                 preferences,
+                comparison,
             )
+        missing.extend(f"special net {net}" for net in special.keys() - seen)
         score = []
         for field, sign in metrics:
             v = item.get("measurements", {}).get(field)
@@ -302,6 +517,8 @@ def check_intent(path, manifest, facts):
             "measurements": item.get("measurements", {}),
             "score": None if failures or missing else score,
         }
+        if groups is not None:
+            results[name]["comparison"] = list(groups.values())
     eligible = [k for k, r in results.items() if r["score"] is not None]
     if digest(inventory(project.manifest.parent)) != project.digest:
         raise ValueError("Stale target")
@@ -328,13 +545,5 @@ def check_intent(path, manifest, facts):
         "metrics": metrics,
         "candidates": results,
         "ranking": sorted(eligible, key=lambda name: results[name]["score"]),
-        "rules": [
-            {
-                "scope": r["scope"],
-                "layer": key[-1],
-                "effective": r["effective"],
-                "unresolved": r["unresolved"],
-            }
-            for key, r in cache.items()
-        ],
+        "rules": [_rule_context(r, key[-1], explain) for key, r in cache.items()],
     }

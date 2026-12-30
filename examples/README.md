@@ -97,11 +97,14 @@ Use a closed single-board folder project and a fresh directory outside it. The [
 
 ```sh
 ctc profile plan --path "$TARGET"
+ctc profile plan --path "$TARGET" --explain --json
 ctc profile plan --path "$TARGET" --profile examples/design-profile/variants/compact-pcb/DESIGN.md --out "$DRAFT" --json
 ctc profile lint "$DRAFT/DESIGN.md"
 ```
 
-Omit `--profile` to use project settings or generate a starter. Use `ctc profile init "$NEW_WORKSPACE" --pcb --layers 2 --priority debug` to seed both styles before creating a project. See [PCB decisions and evidence](../src/py/coppertoys/skills/coppertoys/references/layout-rules.md) for native review, confirmation and verification.
+Omit `--profile` to use project settings or generate a starter. Add `--explain` to see where each target came from and which limits are known. With route measurements, run `python examples/compare_layout_intent.py "$PROFILE" "$TARGET" "$FACTS" --explain` to compare each candidate with the rules for its nets, layers and regions.
+
+Use `ctc profile init "$NEW_WORKSPACE" --pcb --layers 2 --priority debug` to seed both styles before creating a project. See [PCB decisions and evidence](../src/py/coppertoys/skills/coppertoys/references/layout-rules.md) for native review, confirmation and verification.
 
 ## Review placement before routing
 

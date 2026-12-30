@@ -14,7 +14,7 @@ from contextlib import suppress
 from copy import copy
 from pathlib import Path
 
-from ._desktop import Desktop, EasyEDAError
+from ._desktop import Desktop, EasyEDAError, _DesktopContext, _stage
 
 _SUPPORTED = sys.platform == "darwin"
 _ROOT = "/private/tmp"
@@ -81,6 +81,9 @@ class TaskDesktop(Desktop):
         super().__init__(client)
         self.owner = os.getpid()
         self.attempted = False
+        self.bridge = "unknown"
+        self.opens = 0
+        self.acquired = 0
         self.sessions: dict[str, int] = {}
         self.pending: set[str] = set()
         self.identity: tuple[int, int, int] | None = None
@@ -88,6 +91,31 @@ class TaskDesktop(Desktop):
         self.finished = False
         self.uncertain = False
 
+    def connection(self):
+        bridge = super().connection()
+        if not self.opens and self._directory is None:
+            self.bridge = "borrowed" if bridge["connected"] else "unknown"
+        return bridge
+
+    def diagnose(self, error: _DesktopContext, *, during_cleanup: bool) -> None:
+        if during_cleanup:
+            cleanup = "failed"
+        elif not self.acquired:
+            cleanup = "no_owned_session"
+        elif self.pending or self.acquired != self.opens:
+            cleanup = "unknown"
+        else:
+            cleanup = "closed"
+        error.diagnostics = {
+            "stage": "cleanup" if during_cleanup else "unknown",
+            "bridge": self.bridge,
+            "attempts": self.opens,
+            "session_acquired": bool(self.acquired),
+            "cleanup": cleanup,
+            **(error.diagnostics or {}),
+        }
+
+    @_stage("launch")
     def _prepare(self) -> None:
         self.attempted = True
         if not _SUPPORTED:
@@ -97,6 +125,7 @@ class TaskDesktop(Desktop):
         if bridge["connected"] or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
             return
         self.endpoint = name
+        self.bridge = "private"
         self._directory = Path(tempfile.mkdtemp(prefix="ct-", dir=_ROOT))
         self.address = self._directory / (name + ".sock")
         self.binary = self.path.stat()
@@ -136,7 +165,10 @@ class TaskDesktop(Desktop):
             )
         if self.identity and not self._same_server():
             self.uncertain = True
-            raise EasyEDAError("BRIDGE_CHANGED", "The task bridge changed during use.")
+            with _stage("identity"):
+                raise EasyEDAError(
+                    "BRIDGE_CHANGED", "The task bridge changed during use."
+                )
         if args[0] != "open":
             result = super().call(*args, stdin=stdin, invoke_timeout=invoke_timeout)
             # An unexpected participant vetoes shutdown even after it disappears.
@@ -153,6 +185,7 @@ class TaskDesktop(Desktop):
         if first:
             self._prepare()
         try:
+            self.opens += 1
             result = super().call(*args, stdin=stdin)
         finally:
             if first:

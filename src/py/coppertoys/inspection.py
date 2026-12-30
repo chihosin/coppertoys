@@ -17,8 +17,10 @@ from coppertoys.geometry import reference_details, reference_obstacles
 from coppertoys.measurements import differential_pair
 from coppertoys.native import (
     _drc_clean,
+    _summary_matches,
     check_refill_identity,
     compare_connections,
+    drc_passed,
     read_check,
     verified,
 )
@@ -33,6 +35,7 @@ from coppertoys.quality import (
 
 __all__ = [
     "encode",
+    "explain_check",
     "inspect_bundle",
     "inspect_design",
     "inspect_films",
@@ -365,6 +368,123 @@ def inspect_native(result, proof):
             result[
                 "warnings" if all(x["type"] == "warn" for x in findings) else "failed"
             ].append(f"native.erc.{page}")
+
+
+def explain_check(path: Path | str, project: Project) -> dict:
+    """Explain an intact native-check/2 receipt for this saved project.
+
+    Return the recorded status and identity with independent outcomes. This
+    reads no films, opens no session and does not repeat the copper audit.
+    """
+    proof = read_check(Path(path), project)
+    summary = proof["summary"]
+    try:
+        breakdown = _check_breakdown(proof)
+    except (AttributeError, IndexError, KeyError, TypeError) as exc:
+        raise ValueError(f"Malformed native check evidence: {exc}") from exc
+    if inventory(project.manifest.parent) != project.files:
+        raise ValueError("Project changed since it was read")
+    return {
+        "status": summary["status"],
+        "sha256": proof["sha256"],
+        "project_sha256": project.digest,
+        "board": proof["report"]["board"],
+        "pcb": proof["report"]["pcb"],
+        "breakdown": breakdown,
+    }
+
+
+def _check_breakdown(proof):
+    result = {"failed": [], "warnings": [], "missing": []}
+    inspect_native(result, proof)
+    native = result["native"]
+    summary = proof["summary"]
+    drc = native["drc"]
+    erc = native["erc"]
+    if (
+        not isinstance(drc["violations"], list)
+        or not isinstance(drc["groups"], list)
+        or not all(isinstance(items, list) for items in erc.values())
+        or not all(
+            type(count) is int and count >= 0
+            for count in (
+                summary["pcb_drc"],
+                drc["totalCount"],
+                drc["failedItems"],
+                *(group["count"] for group in drc["groups"]),
+                *summary["erc_by_page"].values(),
+            )
+        )
+        or drc["totalCount"] != len(drc["violations"])
+        or summary["pcb_drc"] != drc["totalCount"]
+        or summary["erc_by_page"] != {page: len(items) for page, items in erc.items()}
+    ):
+        raise ValueError("Inconsistent DRC or ERC counts in native check")
+
+    connection = summary["connections"]
+    differences = connection["differences"]
+    netlist = native["connections"]
+    if (
+        not isinstance(differences, list)
+        or not _summary_matches(connection, proof["report"]["electrical"]["connection"])
+        or differences[: len(netlist["differences"])] != netlist["differences"]
+        or not _summary_matches(connection, {**netlist, "differences": differences})
+    ):
+        raise ValueError("Inconsistent native connection comparison")
+
+    def copper(keys):
+        return [
+            key.removeprefix("native.copper.")
+            for key in keys
+            if key.startswith("native.copper.")
+        ]
+
+    failures = copper(result["failed"])
+    missing = copper(result["missing"])
+    drc_missing = ["groups"] if "native.drc.groups" in result["missing"] else []
+    failed = any(key != "native.status" for key in result["failed"])
+    expected = {"warnings" if any(erc.values()) else "passed"}
+    if failed or differences or drc_missing:
+        expected = {"failed"}
+    elif missing:
+        expected.add("failed")
+    if native["status"] not in expected:
+        raise ValueError("Native check status conflicts with its findings")
+
+    return {
+        "drc": {
+            "outcome": "pass"
+            if drc_passed(drc)
+            else "fail"
+            if "native.drc" in result["failed"]
+            else "incomplete",
+            "violations": drc["totalCount"],
+            "missing": drc_missing,
+        },
+        "erc": [
+            {
+                "sheet": page,
+                "outcome": "fail"
+                if f"native.erc.{page}" in result["failed"]
+                else "warning"
+                if findings
+                else "pass",
+                "findings": len(findings),
+                "warnings": sum(item["type"] == "warn" for item in findings),
+            }
+            for page, findings in erc.items()
+        ],
+        "connections": {
+            "outcome": "fail" if differences else "pass",
+            "differences": len(differences),
+        },
+        "geometry": {
+            "outcome": "fail" if failures else "incomplete" if missing else "pass",
+            "failures": failures,
+            "counts": {key: len(summary["geometry"][key]) for key in failures},
+            "missing": missing,
+        },
+    }
 
 
 def receipt(path, kind):

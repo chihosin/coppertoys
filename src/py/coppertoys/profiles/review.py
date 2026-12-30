@@ -186,15 +186,47 @@ def _compare_rules(source, target, changes, unknown, protected):
     _compare(a, b, "defaults", changes, "mil")
 
 
+def _checked_configuration(target):
+    if any(x.startswith("configuration:") for x in target.issues):
+        raise ValueError("inconsistent native configuration")
+    return target.value("configuration")
+
+
+def observed_sizes(current, *, fallback=None):
+    """Read all-layer sizes even when other native defaults have no single value."""
+    defaults = current.get("defaults")
+    if defaults is None:
+        if fallback is None:
+            return
+        try:
+            sizes = _dimensions(_checked_configuration(fallback))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            return
+    for field, minimum, maximum, dimension in (
+        ("track_mil", "track_min_mil", "track", "width_mil"),
+        ("via_outer_mil", "via_min_outer_mil", "outer", "diameter_mil"),
+        ("via_drill_mil", "via_min_drill_mil", "drill", "drill_mil"),
+    ):
+        if defaults is None:
+            size = sizes[dimension]
+            yield field, minimum, size["default"], size["min"], size["max"]
+        else:
+            yield (
+                field,
+                minimum,
+                defaults[field],
+                defaults[minimum],
+                current["limits_mil"][maximum],
+            )
+
+
 def observe_targets(target, unknown, protected, roles):
     """Read comparable fields without treating default slots as effective net rules."""
     current = {}
     if "rules" in roles:
         _protect_scopes({}, target, unknown, protected)
         try:
-            if any(x.startswith("configuration:") for x in target.issues):
-                raise ValueError("inconsistent native configuration")
-            rules, context = _default_rules(target.value("configuration"))
+            rules, context = _default_rules(_checked_configuration(target))
             current["defaults"] = asdict(rules)
             current["limits_mil"] = context["limits_mil"]
             current["retained_clearances_mil"] = context["retained_clearances_mil"]
@@ -221,34 +253,55 @@ def stack_measurements(stack):
     }
 
 
-def target_changes(docs, current):
-    changes = []
-    if "rules" in docs and "defaults" in current:
-        _compare(
-            current["defaults"], docs["rules"]["defaults"], "defaults", changes, "mil"
-        )
+def _targets(docs, current):
+    if "rules" in docs:
+        observed = current.get("defaults", {})
+        for key, value in sorted(docs["rules"]["defaults"].items()):
+            unit = "mil" if key.endswith("_mil") else None
+            yield "board_defaults", key, observed.get(key), value, unit
     if "stackup" in docs:
         s = docs["stackup"]
-        for key, value in (
-            ("layers", len(s["copperOz"])),
-            ("stackThicknessMm", s["thicknessMm"]),
-        ):
-            if key in current:
-                _compare(
-                    current[key],
-                    value,
-                    key,
-                    changes,
-                    "mm" if key.endswith("Mm") else None,
-                )
-        if "dielectrics" in s and "dielectricMm" in current:
-            _compare(
-                current["dielectricMm"],
-                [v["thicknessMm"] for v in s["dielectrics"]],
-                "dielectricMm",
-                changes,
-                "mm",
-            )
+        yield "stackup", "layers", current.get("layers"), len(s["copperOz"]), None
+        yield (
+            "stackup",
+            "stackThicknessMm",
+            current.get("stackThicknessMm"),
+            s["thicknessMm"],
+            "mm",
+        )
+        if "dielectrics" in s:
+            gaps = [v["thicknessMm"] for v in s["dielectrics"]]
+            yield "stackup", "dielectricMm", current.get("dielectricMm"), gaps, "mm"
+
+
+def target_changes(docs, current, *, comparison=None, partial=None):
+    """Collect deltas and optionally describe every target, including unread scopes."""
+    changes = []
+    for scope, field, before, after, unit in _targets(docs, current):
+        extra = partial and field in partial
+        if extra:
+            before = partial[field]
+        delta = []
+        if before is not None:
+            path = f"defaults.{field}" if scope == "board_defaults" else field
+            _compare(before, after, path, delta, unit)
+            if not extra:
+                changes.extend(delta)
+        if comparison is None:
+            continue
+        row = {
+            "field": field,
+            "scope": scope,
+            "unit": unit,
+            "target": after,
+            "current": before,
+            "relation": "different" if delta else "equal",
+        }
+        if extra:
+            row["partial"] = True
+        if before is None:
+            row.update(relation="unknown", missing=scope)
+        comparison.append(row)
     return changes
 
 

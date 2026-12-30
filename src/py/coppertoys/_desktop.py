@@ -8,19 +8,90 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 
-class EasyEDAError(RuntimeError):
-    """A failed desktop operation with a machine-readable code."""
-
+class _DesktopContext:
     diagnostics: dict | None = None
+
+    @property
+    def desktop_context(self) -> dict:
+        """Return only portable desktop facts. Full diagnostics can identify a project."""
+        facts = self.diagnostics or {}
+        result = {}
+        for key, choices in (
+            (
+                "stage",
+                (
+                    "preflight",
+                    "launch",
+                    "open",
+                    "mode",
+                    "identity",
+                    "invoke",
+                    "consistency",
+                    "close",
+                    "cleanup",
+                    "unknown",
+                ),
+            ),
+            ("bridge", ("private", "borrowed", "unknown")),
+            ("cleanup", ("no_owned_session", "closed", "failed", "unknown")),
+        ):
+            value = facts.get(key)
+            if type(value) is str and value in choices:
+                result[key] = value
+        attempts = facts.get("attempts")
+        if type(attempts) is int and attempts >= 0:
+            result["attempts"] = attempts
+        if type(facts.get("session_acquired")) is bool:
+            result["session_acquired"] = facts["session_acquired"]
+        return result
+
+
+class EasyEDAError(RuntimeError, _DesktopContext):
+    """A failed desktop operation with a machine-readable code."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class _IdentityError(ValueError, _DesktopContext):
+    """Retain the validation error category across desktop cleanup."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.diagnostics = {"stage": "identity"}
+
+
+@contextmanager
+def _stage(name: str):
+    """Keep the most specific observed operation and any existing diagnostics."""
+    try:
+        yield
+    except EasyEDAError as error:
+        error.diagnostics = {"stage": name, **(error.diagnostics or {})}
+        raise
+
+
+@contextmanager
+def _cleanup(primary: BaseException | None, *, operation: str = "Session cleanup"):
+    """Keep the first error, including cancellation, if release also fails."""
+    try:
+        yield
+    except BaseException as error:
+        if primary is None:
+            raise
+        primary.add_note(f"{operation} failed. {error}")
+        if error is not primary:
+            for note in getattr(error, "__notes__", ()):
+                primary.add_note(note)
+        if isinstance(primary, _DesktopContext):
+            primary.diagnostics = {**(primary.diagnostics or {}), "cleanup": "failed"}
 
 
 _COMMANDS = ("easyeda-pro", "lceda-pro")
@@ -109,6 +180,7 @@ def string_value(value: Any, description: str) -> str:
 class Desktop:
     _directory: Path | None = None
 
+    @_stage("preflight")
     def __init__(self, client: str | Path | None) -> None:
         self.path = (
             _discover_client()
@@ -226,6 +298,7 @@ class Desktop:
             "Cannot verify support for open --mode and mode query --session.",
         )
 
+    @_stage("mode")
     def require_half_offline(self, session: str | None = None) -> None:
         if self.session_modes:
             if not session:

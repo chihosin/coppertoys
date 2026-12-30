@@ -105,6 +105,11 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--path", type=Path, required=True)
     audit.add_argument("--out", type=Path, required=True)
     audit.add_argument(
+        "--explain",
+        action="store_true",
+        help="Show separate DRC, per-sheet ERC, connection and copper outcomes on stdout.",
+    )
+    audit.add_argument(
         "--mechanical",
         action="append",
         default=[],
@@ -263,7 +268,13 @@ def _dispatch(args: argparse.Namespace, stack: ExitStack) -> tuple[dict[str, Any
     if args.command == "native-check":
         from .native import check_project
 
-        return check_project(client, args.path, args.out, mechanical=args.mechanical)
+        return check_project(
+            client,
+            args.path,
+            args.out,
+            mechanical=args.mechanical,
+            explain=args.explain,
+        )
     if args.command == "doctor":
         result = client.doctor(
             freerouting=args.freerouting, native_only=args.native_only

@@ -6,11 +6,14 @@ from pathlib import Path
 
 from . import quality
 from ._review_checks import _pad_bodies
+from ._review_summary import summarize_review
 from .copper import CopperBoard, _matches_source, copper_issues
 from .design import Design, records
 from .eprj3 import Project, digest, inventory
 from .profiles.pcb import preset
 from .profiles.planning import _select
+
+__all__ = ["review_plan", "review_project", "summarize_review"]
 
 
 def _policy(profile):

@@ -34,6 +34,22 @@ def test_inspect_bundle_as_python(tmp_path):
     assert report["approval"] is None
 
 
+def test_receipt_only_replay_rejects_raw_or_missing_input(tmp_path):
+    import pytest
+    from coppertoys import Project
+    from coppertoys.inspection import explain_check
+
+    manifest = tmp_path / "example.eprj3"
+    manifest.write_text('{"profile": {}}')
+    project = Project.read(manifest)
+    check = tmp_path / "check.json"
+    with pytest.raises(FileNotFoundError):
+        explain_check(check, project)
+    check.write_text(json.dumps({"board": "Demo", "pcb": "P", "sheets": {}}))
+    with pytest.raises(ValueError, match="native-check/2"):
+        explain_check(check, project)
+
+
 def test_saved_repour_input_path(tmp_path):
     from coppertoys.inspection import parse
 

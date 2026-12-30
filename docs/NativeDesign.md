@@ -88,6 +88,30 @@ A failed wait exits 1 without a receipt. Check `error.diagnostics.page` and `err
 
 `native-check` returns 3 for failed design checks. Review ERC warnings on every sheet even on exit 0. Export only against a current passing receipt. `CopperBoard.from_report` checks actual copper against disk. `copper.reopen_delta` compares sessions, design identity, rules, native results and symmetric difference area per fill. Use old readings without digests only for geometry studies. Recapture before formal export.
 
+### Explain a native check
+
+For a fresh check, add `--explain` to the `native-check` command above. The CLI adds `breakdown` to stdout. In Python, `native.check_project(client, path, out, explain=True)` adds it to the returned summary. Both verify the exact receipt written by this run and leave the sealed `native-check/2` format unchanged. The exit code stays 0 for a pass or warnings, 3 for a failed check and 1 for an operational error.
+
+To inspect an existing receipt, including a failed check, use the saved copy that produced it. This example uses the same `CHECK` and `MANIFEST` environment variables.
+
+```python
+from os import environ
+from coppertoys import Project
+from coppertoys.inspection import explain_check
+
+result = explain_check(environ["CHECK"], Project.read(environ["MANIFEST"]))
+print(result["status"], result["breakdown"])
+```
+
+Replay verifies the receipt digest, project files, Board, PCB and page set. A raw `examine` result or a changed project fails validation. Replay opens no editor session and uses the recorded copper audit.
+
+- `drc` requires rule groups. Zero violations with no groups leaves DRC incomplete.
+- `erc` lists findings by sheet. Review the details in `report.sheets` even when another check failed.
+- `connections` counts differences between netlists, physical pads and saved terminals.
+- `geometry` lists failed checks, their counts and missing evidence separately. For example, DRC can pass while `inside_drill` identifies traces inside drill holes.
+
+The recorded `status` applies to that receipt. A historical pass can have an incomplete geometry breakdown if a newer check was absent. Delivery still requires complete copper evidence. Film inspection and hardware tests remain separate.
+
 For a PCB-only mounting hole, pass `native-check --path "$MANIFEST" --out "$CHECK" --mechanical H1` or `check_project(client, manifest, check, mechanical=["H1"])`. Repeat the flag for each designator. The physical pads and PCB netlist must have no pin numbers or nets. The receipt records the declarations for repeat checks. Native copper and DRC checks still cover these parts. Declare assembly exclusions separately during film review.
 
 ### Pair a PCB mounting hole with the schematic

@@ -7,20 +7,25 @@ Use `coppertoys[profile]` for the read-only screen. [Run the example](../../exam
 ```python
 from coppertoys import EasyEDAPcb, Project, quality
 from coppertoys.copper import CopperBoard
-from coppertoys.review import review_project
+from coppertoys.review import review_project, summarize_review
 
 def inspect_candidate(manifest, board_id, evidence, labels):
     p = Project.read(manifest)
     report = review_project(p, board_id, evidence=evidence, labels=labels)
+    brief = summarize_review(report, examples_per_check=1)
     board = CopperBoard.from_project(p, board_id, evidence=evidence)
-    for hit in report["checks"]["copper_notches"]["findings"]:
-        yield hit, quality.review_svg(board, layer=hit["layer"], xy=hit["xy"])
+    group = brief["groups"].get("copper_notches", {})
+    for hit in group.get("examples", []):
+        yield hit, quality.review_svg(
+            board, layer=hit["layer"], xy=hit["xy"], net=hit["net"]
+        )
 ```
 
 `EasyEDAPcb.review()` exposes the same screen. Use `checks=["routing", "silk"]` to narrow the scope. Use `plan=True` for unfilled drafts or `review_plan(design)` for a Design candidate. Plans do not predict actual fill. Saved checks use linked caches. Native checks require a matching native-check/2 receipt or raw `native.examine` result. The label inventory is always drawn from board records. A raw readback can corroborate string identity, position and rule records but does not bind an entire project revision. Use a digest-bound receipt for delivery. Keep Gerber, return paths, assembly and DRC evidence separate.
 
 ```sh
 coppertoys pcb review --path "$MANIFEST" --only routing --plan
+coppertoys pcb review --path "$MANIFEST" --only routing --only copper --summary
 coppertoys pcb review --path "$MANIFEST" --board "$BOARD" --profile "$PROFILE" --check "$CHECK" --labels "$LABELS"
 ```
 
@@ -34,6 +39,16 @@ The CLI reports JSON. Exit 0 covers measured and advisory results, 1 invalid inp
 | silk | Supply a JSON list of expected board strings such as `[{"layer":3,"text":"EN"}]`. Matching uses exact text, layer and multiplicity. Visible attributes, vector graphics and footprint artwork cannot substitute for a board string. Check position, legibility, pin mapping and film orientation separately. With no expectations, editability coverage remains unknown. |
 
 Pass the project's DESIGN.md or use the standard sibling discovery order. For scoped review, `pcb.json` can contain just the format and routing or silkscreen preferences. The starter `pcb.json` defines `silkscreen.editableText` and four boolean `routingPreferences`. Setting a routing preference to false removes the corresponding advisory from the summary while retaining measurements. `avoidAcuteCopperCorners` covers junctions, pad notches and copper notches. Project settings override defaults for saved and pending reviews. The screen applies starter preferences to omitted fields. For compatibility, `check_intent` scores only requirements declared in the profile. Declare `editableText` explicitly when using that separate candidate comparison. An explicit false for editable text permits outlined labels. The optional label list describes only the strings in scope. Use an empty list for a design known to require none. A project script supplying `check_intent` facts should report `silkscreen.editableText` from its verified inventory.
+
+### Locate a representative finding
+
+Use `--summary` for counts and one example per populated family. Omit the flag to get the full report. In Python, keep the full report and call `summarize_review(report)` to avoid repeating the checks. The summary creates no files. It keeps the original scope, evidence, identity, policy and outcomes.
+
+1. Read `failures`, `advisory` and `missing` together. Check `requirements` for missing inputs and `coverage` for the measured scope. A local pour measurement can say `failed` while the review lists it as advisory. Check separate tracks and the connectivity audit before reporting an open net.
+2. Open a family under `groups`. For example, Orbit has 20 `acute_junctions`. The first example points to `/checks/routing/acute_junctions/0`, where GND traces `id105` and `id354` meet on layer 2. This angle measures centerlines in degrees. Inspect actual copper separately.
+3. Resolve each JSON Pointer against its original full report. If `location_unavailable` appears, use the supplied object IDs or source records. Inspect `unresolved_reasons`, `unresolved_detail` and any `unmapped` pointers before drawing conclusions.
+
+Each family reports a total `count`, an `omitted` count and the number of `groups` by layer, net and known region. The largest group sets `group_count`. Frequency does not measure risk. Set `examples_per_check` to a nonnegative integer. Extra examples visit other groups before repeating a group. Findings take priority over unresolved examples within that limit. Zero retains the counts and reasons. Each example shows up to four entries per list. Its `omitted` map records any remaining entries.
 
 For close-ups, `quality.review_svg(board, layer=1, focus="R1.1", span_mm=4)` returns SVG in board mm, viewed from above. Use `net` to highlight one net or `xy` to center a finding. Hiding zones with `pours=False` also hides fixed fills and planes. Both images use the same framing. Re-evaluate any edited design against fresh copper.
 

@@ -24,7 +24,7 @@ from .pcb import (
     resolve_targets,
 )
 from .references import Inputs, fingerprint
-from .review import observe_targets, stack_measurements, target_changes
+from .review import observe_targets, observed_sizes, stack_measurements, target_changes
 
 
 def _select(manifest, path):
@@ -93,14 +93,22 @@ def _proposal(selected, layers, priority, saved, populated, hints):
             )
     pcb = local.get("pcb", {})
     roles = pcb.get("layerRolesTopToBottom")
-    specified = (
-        len(local["stackup"]["copperOz"])
-        if "stackup" in local
-        else len(roles)
-        if roles
-        else None
-    )
-    if layers is not None and specified is not None and layers != specified:
+    if "stackup" in local:
+        count = len(local["stackup"]["copperOz"])
+        layer_origin = ("profile", "stackup.copperOz")
+    elif roles:
+        count = len(roles)
+        layer_origin = ("profile", "pcb.layerRolesTopToBottom")
+    elif layers is not None:
+        count = layers
+        layer_origin = ("option", "layers")
+    elif "rf" in hints and not populated and saved == 2:
+        count = 4
+        layer_origin = ("derived", "hints.rf")
+    else:
+        count = saved
+        layer_origin = ("derived", "saved.layers")
+    if layers is not None and layers != count:
         raise ValueError(
             "Requested layer count conflicts with the selected profile. Edit a copy first."
         )
@@ -111,11 +119,6 @@ def _proposal(selected, layers, priority, saved, populated, hints):
         raise ValueError(
             "Requested priority conflicts with the selected profile. Edit a copy first."
         )
-    count = (
-        specified
-        or layers
-        or (4 if "rf" in hints and not populated and saved == 2 else saved)
-    )
     if count not in (2, 4) and not ("stackup" in local and roles):
         raise ValueError(
             "Supply explicit stackup and layer roles outside the 2- and 4-layer starters"
@@ -127,6 +130,17 @@ def _proposal(selected, layers, priority, saved, populated, hints):
     for role in TARGETS:
         if role in local:
             docs[role] = local[role]
+    rules_origin = "profile" if "rules" in local else "starter"
+    stack_origin = "profile" if "stackup" in local else "starter"
+    origins = {
+        "layers": layer_origin,
+        "stackThicknessMm": (stack_origin, "stackup.thicknessMm"),
+        "dielectricMm": (stack_origin, "stackup.dielectrics"),
+        **{
+            field: (rules_origin, f"rules.defaults.{field}")
+            for field in docs["rules"]["defaults"]
+        },
+    }
     if pcb and "routingPreferences" not in pcb:
         # Older profiles already inherit the review defaults at measurement time.
         docs["pcb"].pop("routingPreferences")
@@ -134,12 +148,14 @@ def _proposal(selected, layers, priority, saved, populated, hints):
     docs["pcb"].update({k: v for k, v in pcb.items() if k != "layoutPreferences"})
     if "rules" not in local and "ordinarySignal" in pcb:
         signal = pcb["ordinarySignal"]
-        docs["rules"]["defaults"].update(
-            track_min_mil=signal["escapeWidthMil"],
-            track_mil=signal["preferredWidthMil"],
-        )
+        for field, width in (
+            ("track_min_mil", "escapeWidthMil"),
+            ("track_mil", "preferredWidthMil"),
+        ):
+            docs["rules"]["defaults"][field] = signal[width]
+            origins[field] = ("derived", f"pcb.ordinarySignal.{width}")
     resolve_targets(docs)
-    return docs
+    return docs, origins
 
 
 def _publish(selected, docs, destination, verify, *, plan=None):
@@ -208,8 +224,13 @@ def plan_pcb(
     workspace=None,
     destination=None,
     approved=None,
+    explain=False,
 ):
-    """Preview layout targets, optionally recording an explicit decision in a new profile."""
+    """Preview targets and optionally record a decision in a new profile.
+
+    Set explain=True to compare each target with board defaults or the stack.
+    These observations do not resolve net, layer or region overrides.
+    """
     if layers is not None and (type(layers) is not int or layers not in (2, 4)):
         raise ValueError("Choose 2 or 4 starter layers")
     if approved is not None and destination is None:
@@ -228,7 +249,7 @@ def plan_pcb(
         and a.body.get("layerId") in copper
         for a in board.pcb.atoms
     )
-    docs = _proposal(selected, layers, priority, saved, populated, hints)
+    docs, origins = _proposal(selected, layers, priority, saved, populated, hints)
     decision = docs["pcb"].pop("decision", None)
     # Placement decisions have their own scope. Preserve existing rule review IDs.
     placement = docs["pcb"].pop("placementReview")
@@ -255,16 +276,6 @@ def plan_pcb(
         current["client"] = capture.target["build"]
         if current["layers"] != saved:
             raise ValueError("Native and saved layer counts disagree")
-        for key, field in (
-            ("track", "track_mil"),
-            ("outer", "via_outer_mil"),
-            ("drill", "via_drill_mil"),
-        ):
-            if (
-                key in current.get("limits_mil", {})
-                and docs["rules"]["defaults"][field] > current["limits_mil"][key]
-            ):
-                conflicts.append(f"{field} exceeds the current native maximum")
     else:
         try:
             current.update(stack_measurements(Stackup.read(atoms)))
@@ -273,15 +284,22 @@ def plan_pcb(
         pending.append(
             "Read back Pro defaults and scoped exceptions on an isolated copy"
         )
-    if "defaults" in current:
-        for key, minimum in (
-            ("track_mil", "track_min_mil"),
-            ("via_outer_mil", "via_min_outer_mil"),
-            ("via_drill_mil", "via_min_drill_mil"),
-        ):
-            requested = docs["rules"]["defaults"][key]
-            limit = current["defaults"][minimum]
-            if requested < limit:
+    bounds = {}
+    partial = {}
+    fallback = capture if native and explain else None
+    for key, minimum, value, limit, upper in observed_sizes(current, fallback=fallback):
+        if "defaults" not in current:
+            partial[key] = value
+            partial[minimum] = limit
+        requested = docs["rules"]["defaults"][key]
+        bounds[key] = {"minimum": limit, "maximum": upper}
+        if requested > upper:
+            bounds[key]["relation"] = "above_maximum"
+            if "defaults" in current:
+                conflicts.append(f"{key} exceeds the current native maximum")
+        if requested < limit:
+            bounds[key]["relation"] = "below_minimum"
+            if "defaults" in current:
                 native_conflicts.append(
                     f"{key} {requested} mil violates the current {minimum} of {limit} mil. Change and verify Pro rules before use"
                 )
@@ -301,7 +319,8 @@ def plan_pcb(
         pending.append(
             "Preserve existing geometry and review affected placements and routes"
         )
-    changes = target_changes(docs, current)
+    comparison = [] if explain else None
+    changes = target_changes(docs, current, comparison=comparison, partial=partial)
 
     def review_id(targets):
         return fingerprint(
@@ -377,4 +396,13 @@ def plan_pcb(
         report["output"] = _publish(selected, docs, destination, verify, plan=report)
     else:
         verify()
+    if comparison is not None:
+        for row in comparison:
+            field = row["field"]
+            row["origin"], row["source"] = origins[field]
+            row["readback"] = report["readback"]
+            if field == "layers" and "stackThicknessMm" not in current:
+                row["readback"] = "saved"
+            row.update(bounds.get(field, {}))
+        report["comparison"] = comparison
     return report

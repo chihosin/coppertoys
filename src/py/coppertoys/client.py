@@ -17,6 +17,9 @@ from typing import Any
 from ._desktop import (
     Desktop,
     EasyEDAError,
+    _cleanup,
+    _DesktopContext,
+    _stage,
     installed_clients,
     object_value,
     string_value,
@@ -125,21 +128,32 @@ class Client:
             failure = error
             raise
         finally:
-            errors = []
             try:
-                if os.getpid() == desktop.owner:
-                    for session in tuple(desktop.pending):
-                        try:
-                            client.close_project(session)
-                        except (EasyEDAError, OSError) as error:
-                            errors.append(error)
-            finally:
+                with _cleanup(failure):
+                    client._finish_task(desktop)
+            except EasyEDAError as error:
+                desktop.diagnose(error, during_cleanup=True)
+                raise
+            if isinstance(failure, _DesktopContext):
+                desktop.diagnose(failure, during_cleanup=False)
+
+    def _finish_task(self, desktop: TaskDesktop) -> None:
+        first = None
+        try:
+            if os.getpid() == desktop.owner:
+                for session in tuple(desktop.pending):
+                    try:
+                        self.close_project(session)
+                    except (EasyEDAError, OSError) as error:
+                        if first is None:
+                            first = error
+                        else:
+                            first.add_note(f"Session cleanup failed. {error}")
+        finally:
+            with _cleanup(first):
                 desktop.finish()
-            if errors:
-                if failure is None:
-                    raise errors[0]
-                for error in errors:
-                    failure.add_note(f"Session cleanup failed. {error}")
+        if first is not None:
+            raise first
 
     @staticmethod
     def installations() -> list[dict[str, str]]:
@@ -434,6 +448,7 @@ class Client:
         self._desktop.require_half_offline()
         return bridge, ()
 
+    @_stage("identity")
     def _open_project(
         self,
         path: str | Path,
@@ -442,41 +457,43 @@ class Client:
         headless: bool,
         allow_start: bool = False,
     ) -> dict[str, Any]:
-        project = Path(path).expanduser().resolve()
-        if (
-            project.suffix.lower() not in (".eprj", ".eprj2", ".eprj3")
-            or not project.exists()
-        ):
-            raise EasyEDAError(
-                "INVALID_PROJECT_PATH",
-                f"Expected an existing .eprj, .eprj2, or .eprj3 project at {project}.",
-            )
+        with _stage("preflight"):
+            project = Path(path).expanduser().resolve()
+            if (
+                project.suffix.lower() not in (".eprj", ".eprj2", ".eprj3")
+                or not project.exists()
+            ):
+                raise EasyEDAError(
+                    "INVALID_PROJECT_PATH",
+                    f"Expected an existing .eprj, .eprj2, or .eprj3 project at {project}.",
+                )
 
-        if require_half_offline:
-            bridge, mode_args = self._local_open_options(allow_start=allow_start)
-        else:
-            bridge = self._desktop.require_connection(allow_disconnected=True)
-            mode_args = ()
-        existing = self._sessions() if bridge["connected"] else {}
-        exclusive = require_half_offline or not headless
-        if exclusive and any(
-            row.get("path") and _project_path(row["path"]) == project
-            for row in existing.values()
-        ):
-            raise EasyEDAError("PROJECT_ALREADY_OPEN", "The copy is already open.")
-        receipt_dir = _state_dir() / "sessions"
-        receipt_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
-        opened = object_value(
-            self._desktop.call(
-                "open",
-                "--path",
-                project.as_posix(),
-                *mode_args,
-                "--headless",
-                "true" if headless else "false",
-            ),
-            "opened project",
-        )
+            if require_half_offline:
+                bridge, mode_args = self._local_open_options(allow_start=allow_start)
+            else:
+                bridge = self._desktop.require_connection(allow_disconnected=True)
+                mode_args = ()
+            existing = self._sessions() if bridge["connected"] else {}
+            exclusive = require_half_offline or not headless
+            if exclusive and any(
+                row.get("path") and _project_path(row["path"]) == project
+                for row in existing.values()
+            ):
+                raise EasyEDAError("PROJECT_ALREADY_OPEN", "The copy is already open.")
+            receipt_dir = _state_dir() / "sessions"
+            receipt_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        with _stage("open"):
+            opened = object_value(
+                self._desktop.call(
+                    "open",
+                    "--path",
+                    project.as_posix(),
+                    *mode_args,
+                    "--headless",
+                    "true" if headless else "false",
+                ),
+                "opened project",
+            )
         session = _session_id(opened.get("sessionId"))
         if session in existing:
             raise EasyEDAError(
@@ -524,34 +541,34 @@ class Client:
             ) from error
         if isinstance(self._desktop, TaskDesktop):
             self._desktop.pending.add(session)
+            self._desktop.acquired += 1
         if require_half_offline:
             try:
-                if "mode" in opened and opened["mode"] != "HALF_OFFLINE":
-                    raise EasyEDAError(
-                        "INVALID_MODE",
-                        "Pro did not open the project in HALF_OFFLINE mode.",
-                    )
+                with _stage("mode"):
+                    if "mode" in opened and opened["mode"] != "HALF_OFFLINE":
+                        raise EasyEDAError(
+                            "INVALID_MODE",
+                            "Pro did not open the project in HALF_OFFLINE mode.",
+                        )
                 self._require_local_project(session, project, headless=headless)
             except BaseException as exc:
                 if headless:
-                    try:
+                    with _cleanup(exc):
                         self.close_project(session)
-                    except (EasyEDAError, OSError) as close_error:
-                        exc.add_note(
-                            f"Could not release session {session}. {close_error}"
-                        )
                 raise
         return result
 
     def _owned_project_path(self, session: str) -> Path:
         return self._session_path(session, headless=True)
 
+    @_stage("identity")
     def _require_local_project(
         self, session: str, project: Path, *, headless: bool = True
     ) -> None:
         if self._session_path(session, headless=headless, local=True) != project:
             raise EasyEDAError("TARGET_MISMATCH", "The local project path changed.")
 
+    @_stage("identity")
     def _session_path(
         self, session: str, *, headless: bool, local: bool = False
     ) -> Path:
@@ -599,17 +616,19 @@ class Client:
                 f"The current desktop session {session} does not match its ownership record.",
             )
         if local or not headless:
-            if "mode" in current and current["mode"] != "HALF_OFFLINE":
-                raise EasyEDAError(
-                    "INVALID_MODE", f"Session {session} is not HALF_OFFLINE."
-                )
-            self._desktop.require_half_offline(session)
+            with _stage("mode"):
+                if "mode" in current and current["mode"] != "HALF_OFFLINE":
+                    raise EasyEDAError(
+                        "INVALID_MODE", f"Session {session} is not HALF_OFFLINE."
+                    )
+                self._desktop.require_half_offline(session)
         return _project_path(current["path"])
 
     def owned_project_path(self, session: str) -> Path:
         """Check the receipt against the live headless session and return its path."""
         return self._owned_project_path(session)
 
+    @_stage("close")
     def close_project(self, session: str) -> dict[str, Any]:
         """Close a headless session created by this package and still matching its receipt."""
         if (
@@ -651,6 +670,7 @@ class Client:
         receipt.unlink(missing_ok=True)
         self._receipt_path(session).with_suffix(".pcb.json").unlink(missing_ok=True)
 
+    @_stage("invoke")
     def _invoke(
         self,
         session: str,
@@ -703,6 +723,7 @@ class Client:
             raise
         return object_value(value, "editor response")
 
+    @_stage("invoke")
     def inspect_project(self, session: str) -> dict[str, Any]:
         """List the actual project, Board, schematic, sheet and PCB identities."""
         value = self._invoke(session, "read.js", {"operation": "inspect"})

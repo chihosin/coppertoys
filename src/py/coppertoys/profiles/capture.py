@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .._desktop import _cleanup, _IdentityError
 from ..circuit import _closed_project
 from ..client import Client
 from ..eprj3 import Project, tree_inventory
@@ -59,10 +60,15 @@ def isolated_copy(project, workspace=None):
                     )
 
         verify()
+        failure = None
         try:
             yield stage / project.manifest.name, verify
+        except BaseException as error:
+            failure = error
+            raise
         finally:
-            verify()
+            with _cleanup(failure, operation="Copy verification"):
+                verify()
 
 
 def _unmatched_nets(pcb, rows):
@@ -89,13 +95,15 @@ def capture_board(manifest, *, client=None, workspace=None):
 
         guard()
         info = owned.inspect_project(session)
+        if len(info["boards"]) != 1:
+            raise _IdentityError("Profile board identity mismatch")
         (live,) = info["boards"]
         if (live.get("uuid"), live["name"], [p["uuid"] for p in live["pcbs"]]) != (
             board.uuid,
             board.title,
             [pcb.uuid],
         ):
-            raise ValueError("Profile board identity mismatch")
+            raise _IdentityError("Profile board identity mismatch")
         target = {
             "project": info["project"]["uuid"],
             "board": board.title,
@@ -110,7 +118,7 @@ def capture_board(manifest, *, client=None, workspace=None):
             any(data.get(k) != v for k, v in target.items())
             or data.get("version") != info["client_version"]
         ):
-            raise ValueError("Profile target or client changed")
+            raise _IdentityError("Profile target or client changed")
         scopes = data["scopes"]
         if set(scopes) != set(SCOPES) or any(
             (v["status"] == "ok") != ("value" in v) for v in scopes.values()

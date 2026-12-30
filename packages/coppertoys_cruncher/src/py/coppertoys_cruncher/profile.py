@@ -24,6 +24,12 @@ def register(commands):
             name, help=description, description=description, allow_abbrev=False
         )
         cmd.add_argument("--json", action="store_true", help="Print compact JSON.")
+        if name in ("plan", "check"):
+            cmd.add_argument(
+                "--explain",
+                action="store_true",
+                help="Show PCB rule sources, comparisons and missing evidence.",
+            )
         if name in ("init", "plan"):
             cmd.add_argument(
                 "--layers",
@@ -106,6 +112,7 @@ def register(commands):
 def _run(args):
     from coppertoys import profiles
 
+    explanation = {"explain": True} if getattr(args, "explain", False) else {}
     if args.operation == "init":
         path = profiles.init_profile(
             args.directory,
@@ -139,6 +146,7 @@ def _run(args):
             workspace=args.work_dir,
             destination=args.out,
             approved=args.approve,
+            **explanation,
         )
     if args.operation == "lint":
         profile = profiles.load_profile(args.profile)
@@ -153,6 +161,8 @@ def _run(args):
         )
     if args.operation == "check":
         if args.scope == "schematic":
+            if args.explain:
+                raise ValueError("--explain requires PCB scope")
             if args.facts:
                 raise ValueError("--facts requires pcb")
             return profiles.check_sheets(
@@ -160,7 +170,7 @@ def _run(args):
             )
         if args.roles or args.preview or not args.facts:
             raise ValueError("PCB check requires --facts and no sheet options")
-        return profiles.check_intent(args.profile, args.path, args.facts)
+        return profiles.check_intent(args.profile, args.path, args.facts, **explanation)
     from coppertoys import Client
 
     options = {"client": Client(args.client), "workspace": args.work_dir}
@@ -172,6 +182,49 @@ def _run(args):
         export.publish(args.out or args.local, local=bool(args.local))
         report["output"] = str(args.out or args.local)
     return report
+
+
+def _comparison(row, rules=()):
+    if "origin" in row:
+        source = f"{row['scope']} {row['origin']} via {row['source']}"
+        if row.get("partial"):
+            source += " (partial readback)"
+        current = row["current"] if row["current"] is not None else "unknown"
+        values = f"target {row['target']}, {row['readback']} {current}"
+    else:
+        source = f"{row['kind']} {row['rule_source']}"
+        if rule := row.get("rule"):
+            source += f" {rule}"
+        if row["route"] is not None:
+            source += f" route {row['route']}"
+            if row["context"] is None:
+                source += " context unknown"
+            else:
+                context = rules[row["context"]]
+                source += f" {context['scope']['net']} layer {context['layer']}"
+                if pair := row.get("pair"):
+                    declared = context["pairs"][pair]
+                    source += f" pair {pair} {'/'.join(declared['nets'])}"
+                    source += f" rule {declared['rule'].get('rule', 'unknown')}"
+                elif peer := context["scope"]["peer"]:
+                    source += f" peer {peer}"
+                if regions := context["scope"]["regions"]:
+                    source += f" regions {regions}"
+        observed = row["observed"] if row["observed"] is not None else "unknown"
+        values = f"{row['source']} {observed}"
+        if "target" in row:
+            values += f", target {row['target']}"
+    for key in ("minimum", "maximum"):
+        if key in row:
+            values += f", {key} {row[key]}"
+    if row.get("unit"):
+        values += f" {row['unit']}"
+    detail = row["relation"]
+    if row.get("missing"):
+        detail += f" ({row['missing']})"
+    if row.get("count", 1) > 1:
+        detail += f" ({row['count']} observations)"
+    return f"{row['field']}  {source}  {values}  {detail}"
 
 
 def _summary(report):
@@ -212,6 +265,8 @@ def _summary(report):
             yield f"  Exception {name}  {spec}"
         yield "  Design intent only. No native changes or fabrication approval."
         yield "  Rule confirmation does not decide placement. Compare positions with ctc profile placement if useful."
+        for row in report.get("comparison", ()):
+            yield "  " + _comparison(row)
     for key, group in report.get("tokens", {}).items():
         if isinstance(group, dict):
             yield f"  {key}  {len(group)}"
@@ -244,6 +299,8 @@ def _summary(report):
         for key in ("failures", "missing", "preferences"):
             for explanation in candidate[key]:
                 yield f"    {key}  {explanation}"
+        for row in candidate.get("comparison", ()):
+            yield "    " + _comparison(row, report["rules"])
     if "ranking" in report:
         yield "  Ranking  " + (
             " > ".join(report["ranking"]) or "No eligible candidates"
@@ -261,6 +318,8 @@ def _summary(report):
             yield f"  {key}  {reason}"
     if "reason" in report:
         yield f"  {report['reason']}"
+    if "diagnostics" in report:
+        yield "  " + "  ".join(f"{k}={v}" for k, v in report["diagnostics"].items())
 
 
 def dispatch(args):
@@ -291,6 +350,8 @@ def dispatch(args):
         OverflowError,
     ) as error:
         report = {"status": "invalid", "reason": str(error)}
+        if context := getattr(error, "desktop_context", None):
+            report["diagnostics"] = context
         code = 2
     except (ImportError, OSError, EasyEDAError) as error:
         report = {
@@ -298,6 +359,8 @@ def dispatch(args):
             "code": getattr(error, "code", type(error).__name__),
             "reason": str(error),
         }
+        if context := getattr(error, "desktop_context", None):
+            report["diagnostics"] = context
         code = 1
     if args.json:
         print(json.dumps(report, ensure_ascii=False, allow_nan=False))

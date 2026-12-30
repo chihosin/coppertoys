@@ -108,7 +108,11 @@ def evaluate(client, project, dest, plan, movable, evidence):
 
 Use the original planning `project.digest`. For additional permissions, verify the objects and explicitly pass `footprint_refs`, `process_ids`, `network_ids` or `primitive_ids`. These cover shared footprint users, process settings and layers, nets, and manually edited segments, regions or silkscreen respectively. Record keys include type and native ID. Stop writes on unknown differences.
 
-check_project returns a summary and exit code and writes the full record to check. Read report from the full record only. read_check validates its digest and project binding and can load failed records for diagnosis. Export only after all checks pass.
+`check_project` returns a summary and exit code and writes the full receipt to `check`. Read `report` from the full receipt only. `read_check` validates its digest and project binding and can load failed records for diagnosis. Export only after all checks pass.
+
+For a fresh check, use `coppertoys native-check --path "$MANIFEST" --out "$CHECK" --explain` to add `breakdown` to stdout. The receipt stays unchanged. For an existing receipt, call `coppertoys.inspection.explain_check(check, final)` with the matching saved `Project`. Replay opens no session and uses the recorded copper audit.
+
+Report DRC, each sheet's ERC, connection differences and copper failures separately. Zero DRC violations without rule groups leaves DRC incomplete. Include `geometry.missing` even when `geometry.failures` lists a defect. A DRC pass can coexist with traces inside drills. Check films separately.
 
 Review the status, summary and angle findings. Apply any project limit to the relevant geometry and explain intentional exceptions. Compare project identity, components, netlist, rules, stackup, DRC and symmetric differences for each copper region across both readings. Check shorts, opens, islands, dangling ends and copper around holes. Identify the source of every ERC warning. Preserve failed candidates and retry only with a fresh copy.
 

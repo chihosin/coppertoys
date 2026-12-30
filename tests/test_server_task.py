@@ -31,6 +31,7 @@ class Bridge:
         self.windows = False
         self.owner = True
         self.on_list = None
+        self.calls = []
 
     def bind(self):
         self.sock = self.private / (ENDPOINT + ".sock")
@@ -41,6 +42,7 @@ class Bridge:
 
     def run(self, args, *, env=None, cwd=None, **kwargs):
         _, command, *options = args
+        self.calls.append(args[1:])
         if command == "open" and options == ["--help"]:
             return subprocess.CompletedProcess(args, 0, "--mode", "")
         if command == "mode" and options == ["query", "--help"]:
@@ -78,6 +80,8 @@ class Bridge:
                 "status": "alive",
             }
             self.rows.append(value)
+        elif command == "mode" and options[:2] == ["query", "--session"]:
+            value = {"sessionId": options[2], "status": "alive", "mode": "HALF_OFFLINE"}
         elif command == "session" and options == ["list"]:
             if self.on_list:
                 self.on_list()
@@ -153,14 +157,88 @@ def test_already_running_even_if_idle(bridge):
     assert not bridge.stops and bridge.private is None
 
 
-def test_failure_before_a_session_is_returned(bridge):
+@pytest.mark.parametrize("shared", [False, True])
+def test_failure_before_a_session_is_returned(bridge, shared, tmp_path):
+    bridge.shared = shared
     bridge.error = True
     with (
-        pytest.raises(EasyEDAError, match="failed startup"),
+        pytest.raises(EasyEDAError, match="failed startup") as caught,
         bridge.client.task() as task,
     ):
         task.open_project(bridge.project)
-    assert not bridge.closes and len(bridge.stops) == 1
+    assert caught.value.code == "BRIDGE_NOT_READY"
+    assert caught.value.desktop_context == {
+        "stage": "open",
+        "bridge": "borrowed" if shared else "private",
+        "attempts": 1,
+        "session_acquired": False,
+        "cleanup": "no_owned_session",
+    }
+    assert not bridge.closes and len(bridge.stops) == int(not shared)
+    assert not list((tmp_path / "state").rglob("*.json"))
+
+
+def test_failed_private_preparation_never_issues_open(bridge, monkeypatch):
+    def run(args, **kwargs):
+        if args[1] == "doctor" and kwargs.get("env") is not None:
+            bridge.private = Path(kwargs["env"]["TMPDIR"])
+            raise EasyEDAError("BRIDGE_NOT_READY", "private endpoint unavailable")
+        return bridge.run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(EasyEDAError) as caught, bridge.client.task() as task:
+        task.open_project(bridge.project)
+    assert caught.value.code == "BRIDGE_NOT_READY"
+    assert caught.value.desktop_context == {
+        "stage": "launch",
+        "bridge": "private",
+        "attempts": 0,
+        "session_acquired": False,
+        "cleanup": "no_owned_session",
+    }
+    assert not bridge.private.exists() and not bridge.closes and not bridge.stops
+    assert not any(cmd[:2] == ["open", "--path"] for cmd in bridge.calls)
+
+
+def test_partial_acquisition_never_reports_complete_cleanup(bridge):
+    bridge.shared = True
+    with pytest.raises(EasyEDAError) as caught, bridge.client.task() as task:
+        task.open_project(bridge.project)
+        bridge.error = True
+        task.open_project(bridge.project)
+    assert caught.value.desktop_context == {
+        "stage": "open",
+        "bridge": "borrowed",
+        "attempts": 2,
+        "session_acquired": True,
+        "cleanup": "unknown",
+    }
+    assert bridge.closes == ["1"] and not bridge.stops
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_unconfirmed_open_leaves_unclaimed_session_alone(
+    bridge, monkeypatch, tmp_path, cancel
+):
+    def run(args, **kwargs):
+        result = bridge.run(args, **kwargs)
+        if args[1:3] == ["open", "--path"]:
+            if cancel:
+                raise asyncio.CancelledError
+            result.stdout = json.dumps({"ok": True, "value": {}})
+        return result
+
+    monkeypatch.setattr(subprocess, "run", run)
+    expected = asyncio.CancelledError if cancel else EasyEDAError
+    with pytest.raises(expected) as caught, bridge.client.task() as task:
+        task.open_project(bridge.project)
+    if not cancel:
+        assert caught.value.code == "INVALID_SESSION"
+        assert caught.value.desktop_context["stage"] == "identity"
+        assert not caught.value.desktop_context["session_acquired"]
+    assert not bridge.stops and not bridge.closes
+    assert bridge.rows[0]["status"] == "alive" and bridge.sock.exists()
+    assert not list((tmp_path / "state").rglob("*.json"))
 
 
 @pytest.mark.parametrize(
@@ -209,8 +287,11 @@ def test_skip_if_unverified(bridge, change):
     assert not bridge.stops and bridge.closes == ["1"]
 
 
-def test_cli_failure_still_cleans_up(bridge, capsys):
+@pytest.mark.parametrize("shared", [False, True])
+def test_cli_failure_still_cleans_up(bridge, capsys, shared):
+    bridge.shared = shared
     bridge.error = True
+    bridge.calls.clear()
     assert (
         main(
             [
@@ -224,8 +305,87 @@ def test_cli_failure_still_cleans_up(bridge, capsys):
         )
         == 1
     )
-    assert json.loads(capsys.readouterr().out)["error"]["code"] == "BRIDGE_NOT_READY"
-    assert len(bridge.stops) == 1
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == "BRIDGE_NOT_READY"
+    assert error["diagnostics"] == {
+        "stage": "open",
+        "bridge": "borrowed" if shared else "private",
+        "attempts": 1,
+        "session_acquired": False,
+        "cleanup": "no_owned_session",
+    }
+    assert len(bridge.stops) == int(not shared)
+    assert sum(cmd[:2] == ["open", "--path"] for cmd in bridge.calls) == 1
+    assert len(bridge.calls) == (10 if shared else 14)
+
+
+def test_portable_context_never_copies_project_data():
+    error = EasyEDAError("INVALID_RESPONSE", "private message")
+    error.diagnostics = {
+        "path": "/private/project",
+        "session": "42",
+        "page": "private",
+        "consistency": {"private": {}},
+        "stage": "consistency",
+        "bridge": ENDPOINT,
+        "attempts": True,
+        "session_acquired": "42",
+        "cleanup": "private",
+    }
+    assert error.desktop_context == {"stage": "consistency"}
+    error.desktop_context.clear()
+    assert error.diagnostics["stage"] == "consistency"
+
+
+def test_cleanup_error_is_reported_when_task_succeeds(bridge, monkeypatch):
+    def run(args, **kwargs):
+        if args[1:3] == ["session", "close"]:
+            raise EasyEDAError("CLIENT_TIMEOUT", "close timed out")
+        return bridge.run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(EasyEDAError) as caught, bridge.client.task() as task:
+        task.open_project(bridge.project)
+    assert caught.value.code == "CLIENT_TIMEOUT"
+    assert caught.value.desktop_context["stage"] == "close"
+    assert caught.value.desktop_context["cleanup"] == "failed"
+    assert not bridge.stops and bridge.rows[0]["status"] == "alive"
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_circuit_preserves_primary_failure_on_lost_ownership(
+    bridge, monkeypatch, tmp_path, cancel
+):
+    from coppertoys.circuit import create_circuit_project
+
+    primary = (
+        asyncio.CancelledError()
+        if cancel
+        else EasyEDAError("CLIENT_TIMEOUT", "inspect failed")
+    )
+
+    def run(args, **kwargs):
+        if args[1] == "invoke":
+            bridge.rows[0]["origin"] = "user"
+            raise primary
+        return bridge.run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(type(primary)) as caught, bridge.client.task() as task:
+        create_circuit_project(task, "Sample", directory=tmp_path)
+    assert caught.value is primary
+    assert "cleanup failed" in primary.__notes__[0]
+    if not cancel:
+        assert primary.desktop_context == {
+            "stage": "invoke",
+            "bridge": "private",
+            "attempts": 1,
+            "session_acquired": True,
+            "cleanup": "failed",
+        }
+    assert not bridge.stops and not bridge.closes
+    assert len(list((tmp_path / "state").rglob("*.json"))) == 1
+    assert not (tmp_path / "Sample").exists()
 
 
 @pytest.mark.parametrize("change", ["agent", "rebind", "probe_error", "pid"])
@@ -285,13 +445,16 @@ def test_fork_cannot_clean_up_its_parent(bridge, monkeypatch):
 
 def test_server_replaced_before_session_cleanup(bridge):
     with (
-        pytest.raises(EasyEDAError, match="bridge changed"),
+        pytest.raises(EasyEDAError, match="bridge changed") as caught,
         bridge.client.task() as task,
     ):
         task.open_project(bridge.project)
         bridge.sock.unlink()
         bridge.bind()
     assert not bridge.closes and not bridge.stops
+    assert caught.value.code == "BRIDGE_CHANGED"
+    assert caught.value.desktop_context["stage"] == "identity"
+    assert caught.value.desktop_context["cleanup"] == "failed"
 
 
 def test_borrowed_server_is_never_stopped_on_a_probe_failure(bridge):

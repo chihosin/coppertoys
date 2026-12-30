@@ -6,10 +6,13 @@ Choose the checks that answer the current question. The default screen combines 
 
 ```sh
 coppertoys pcb review --path "$MANIFEST" --only routing --plan
+coppertoys pcb review --path "$MANIFEST" --only routing --only copper --summary
 coppertoys pcb review --path "$MANIFEST" --check "$CHECK" --profile "$PROFILE" --labels "$LABELS"
 ```
 
 `CHECK` is a matching native-check/2 receipt or raw native.examine result. `PROFILE` is DESIGN.md. `LABELS` is an independent list of expected board strings such as `[{"layer":3,"text":"EN"}]`. These inputs are optional. Inspect `advisory`, `failures` and `missing` separately. A missing input limits the corresponding claim. For a changed board, recheck the resulting geometry after refill and independent reopen.
+
+Use `--summary` for representative examples or call `coppertoys.review.summarize_review(report)` on a full review. Check `coverage`, `requirements` and `groups`. Report the count, example IDs, layer, net and coordinates in mm when available. Frequency does not establish risk. Follow each `pointer` in the original report. Omit `--summary` for detail with identical inputs. Keep unresolved reasons and inspect `unmapped` sections directly. A failed local pour comparison alone cannot prove an open net.
 
 Use `review_plan(design)` from `coppertoys.review` on an in-memory Design, or `pcb.review(checks=["copper"])` on EasyEDAPcb. For localized evidence, use `quality.review_svg(board, layer=layer, xy=xy, span_mm=4)` with the reported point or `focus="U1.1"` instead of `xy`. Compare the same frame with `pours=False`. The latter hides all zones, including fixed copper. Both sides use top-view axes.
 

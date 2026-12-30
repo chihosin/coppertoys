@@ -12,7 +12,7 @@ from coppertoys.copper import CopperBoard, Trace
 from coppertoys.design import Design, Pad
 from coppertoys.native import encode_documents
 from coppertoys.profiles import check_intent, load_profile
-from coppertoys.review import review_plan, review_project
+from coppertoys.review import review_plan, review_project, summarize_review
 from shapely import Point, box
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -209,7 +209,7 @@ def test_review_binds_raw_native_inputs(orbit, kind):
         review_project(orbit, checks=["power"], evidence=raw)
 
 
-def test_review_includes_existing_connectivity_checks(orbit):
+def test_review_includes_existing_connectivity_checks(orbit, capsys):
     path = orbit.parent / "orbit.epcb2"
     docs = Project.read(orbit).streams["orbit.epcb2"].documents()
     doc = docs["p"]
@@ -219,6 +219,14 @@ def test_review_includes_existing_connectivity_checks(orbit):
     report = review_project(orbit, checks=["copper"])
     assert "shorts" in report["failures"]
     assert report["checks"]["connectivity"]["shorts"]
+    assert main(["pcb", "review", "--path", str(orbit), "--summary"]) == 3
+    brief = json.loads(capsys.readouterr().out)
+    assert "shorts" in brief["failures"]
+    assert brief["missing"] == ["power", "expectedLabels"]
+    assert "acute_junctions" in brief["advisory"]
+    sample = brief["groups"]["shorts"]["examples"][0]
+    assert "short" in sample["primitive_ids"]
+    assert sample["location_unavailable"]
 
 
 @pytest.fixture
@@ -281,6 +289,20 @@ def test_long_standalone_land_and_partial_feed(thermal_rules):
         assert not result["findings"]
 
 
+def _supplied(scope, **checks):
+    return {
+        "checks": checks,
+        "requested": [scope],
+        "policy": {},
+        "profile": None,
+        "evidence": "supplied",
+        "status": "review",
+        "missing": [],
+        "failures": [],
+        "advisory": list(checks),
+    }
+
+
 def test_pour_screen_separates_a_track_from_the_thermal(thermal_rules):
     land = box(1, 1, 2, 2)
     pad = Pad(
@@ -318,13 +340,36 @@ def test_pour_screen_separates_a_track_from_the_thermal(thermal_rules):
     assert r["coverage"]["evaluated"] == 1 and not r["unresolved"]
     assert r["findings"][0]["attachment"] == "isolated"
     assert r["findings"][0]["tracks"] == [("t", 0.3)]
+    report = _supplied("power", pour_connections=r)
+    brief = summarize_review(report)
+    assert not brief["failures"] and brief["advisory"] == ["pour_connections"]
+    sample = brief["groups"]["pour_connections"]["examples"][0]
+    assert sample["layer"] == 2 and sample["attachment"] == "isolated"
+    assert sample["tracks"] == [("t", 0.3)]
+    assert sample["spokes"] == 0 and sample["settings"] == r["findings"][0]["settings"]
     overrides = {("P", "p"): {"connectMode": "NON_CONNECT"}}
     assert (
         quality.pour_connections(board, rules, pad_bodies=overrides)["findings"] == []
     )
     assert quality.pour_connections(board, {})["unresolved"]
     rules["region"] = [{"Copper Zone": "special"}]
-    assert quality.pour_connections(board, rules)["unresolved"]
+    r = quality.pour_connections(board, rules)
+    assert r["unresolved"]
+    report.update(
+        status="incomplete",
+        missing=["pour_connections"],
+        advisory=[],
+        checks={"pour_connections": r},
+    )
+    brief = summarize_review(report)
+    group = brief["groups"]["pour_connections"]
+    assert group["count"] == 0 and group["unresolved"] == 1
+    assert group["unresolved_detail"]["examples"][0]["pad"] == pad.identity
+    assert "Region-specific" in next(iter(group["unresolved_reasons"]))
+    assert (
+        brief["requirements"]["pour_connections"]
+        == "resolve_attachment_or_rule_selection"
+    )
 
 
 def test_installed_review_example(tmp_path):
@@ -334,7 +379,9 @@ def test_installed_review_example(tmp_path):
     assert result["checks"]["silk"]["expected"] == 3
     assert not result["failures"] and not result["missing"]
     for file in ("objects.svg", "zones.svg"):
-        assert 'data-evidence="saved"' in (out / file).read_text()
+        svg = (out / file).read_text()
+        assert 'data-evidence="saved"' in svg and 'data-layer="2"' in svg
+        assert all(f'data-source="{uid}"' in svg for uid in ("id105", "id354"))
 
 
 def test_review_only_preferences_need_no_routing_rules(orbit, tmp_path):
@@ -358,7 +405,238 @@ def test_review_only_preferences_need_no_routing_rules(orbit, tmp_path):
     before = review_plan(pcb, checks=["routing"])
     after = review_plan(pcb, profile=doc, checks=["routing"])
     assert before["checks"] == after["checks"]
+    brief = summarize_review(after)
+    assert "digest" not in brief and brief["evidence"] == "plan"
+    assert brief["coverage"]["pad_notches"]["source"] == "preview"
+    assert brief["groups"] == summarize_review(before)["groups"]
     for key in ("jogs", "acute_junctions"):
         assert key in before["advisory"] and key not in after["advisory"]
+        assert brief["groups"][key]["examples"] and key not in brief["advisory"]
     with pytest.raises(ValueError, match="ordinarySignal"):
         check_intent(doc, orbit, {})
+
+
+def _resolve(report, pointer):
+    value = report
+    for token in pointer.split("/")[1:]:
+        key = token.replace("~1", "/").replace("~0", "~")
+        value = value[int(key)] if isinstance(value, list) else value[key]
+    return value
+
+
+def test_review_summary_cli_matches_sdk_and_default(orbit, tmp_path, capsys):
+    labels = tmp_path / "labels.json"
+    labels.write_text('[{"layer":4,"text":"ORBIT"}]')
+    p = Project.read(orbit)
+    args = ["pcb", "review", "--path", str(orbit)]
+    for options, status, kwargs in (
+        ([], 2, {}),
+        (["--plan"], 2, {"plan": True}),
+        (["--only", "silk"], 2, {"checks": ["silk"]}),
+        (
+            ["--only", "silk", "--labels", str(labels)],
+            3,
+            {"checks": ["silk"], "labels": json.loads(labels.read_text())},
+        ),
+        (
+            ["--only", "routing", "--only", "copper"],
+            0,
+            {"checks": ["routing", "copper"]},
+        ),
+    ):
+        report = review_project(p, **kwargs)
+        assert main(args + options) == status
+        full, err = capsys.readouterr()
+        assert (
+            err == ""
+            and full == json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+        )
+        assert main([*args, *options, "--summary"]) == status
+        short, err = capsys.readouterr()
+        brief = json.loads(short)
+        original = json.loads(full)
+        assert err == "" and brief == summarize_review(original)
+        assert "checks" not in brief and brief["unmapped"] == []
+        for key, value in original.items():
+            if key != "checks":
+                assert brief[key] == value
+        assert set(brief["coverage"]) == set(report["checks"])
+        for group in brief["groups"].values():
+            (hit,) = group["examples"]
+            row = _resolve(original, hit["pointer"])
+            assert all(hit[k] == v for k, v in row.items())
+        if not options:
+            assert "native_ruleSet" in brief["requirements"]["power"]
+            sample = brief["groups"]["acute_junctions"]
+            assert sample["count"] == 20 and sample["omitted"] == 19
+            assert sample["examples"][0]["primitive_ids"] == ["id105", "id354"]
+            assert brief["coverage"]["track_coverage"]["traces"] == 152
+        if "--labels" in options:
+            missing = brief["groups"]["editableText"]["examples"][0]
+            assert (missing["layer"], missing["text"]) == (4, "ORBIT")
+            assert missing["location_unavailable"]
+        if "--plan" in options:
+            assert brief["missing"] == ["copper", "power", "expectedLabels"]
+            assert "connectivity" not in brief["coverage"]
+    assert Project.read(orbit).files == p.files
+
+
+def test_summary_rejects_stale_and_ambiguous_input(orbit, tmp_path, capsys):
+    stale = tmp_path / "stale.json"
+    stale.write_text('{"project_sha256":"stale"}')
+    args = ["pcb", "review", "--path", str(orbit), "--only", "silk"]
+    for flag in ([], ["--summary"]):
+        assert main([*args, "--check", str(stale), *flag]) == 1
+        assert json.loads(capsys.readouterr().out)["error"]["code"] == "STALE_COPPER"
+    manifest = json.loads(orbit.read_text())
+    manifest["profile"]["boards"]["other"] = {"uuid": "other", "title": "Other"}
+    orbit.write_text(json.dumps(manifest))
+    assert main([*args, "--summary"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "INVALID_PROJECT"
+    assert main([*args, "--summary", "--board", "b"]) == 2
+    assert json.loads(capsys.readouterr().out)["board"] == "b"
+
+
+def test_summary_unknown_shapes_and_invalid_limits(orbit):
+    report = review_project(orbit, checks=["routing"])
+    report["checks"]["new~/check"] = {"future": [1]}
+    report["checks"]["pad_entries"]["findings"] = [None]
+    brief = summarize_review(report)
+    assert set(brief["unmapped"]) == {"/checks/new~0~1check", "/checks/pad_entries"}
+    assert all(_resolve(report, path) for path in brief["unmapped"])
+    assert "acute_junctions" in brief["groups"]
+    for limit in (-1, True, 0.5, "1"):
+        with pytest.raises(ValueError):
+            summarize_review(report, examples_per_check=limit)
+    for bad in (
+        None,
+        {},
+        brief,
+        dict(report, checks=[]),
+        dict(report, missing="power"),
+    ):
+        with pytest.raises(ValueError):
+            summarize_review(bad)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        None,
+        {"reason": "unsupported"},
+        {"kind": "future"},
+        {"attachment": "unknown"},
+        {"primitive_ids": []},
+        {"xy": [10**340, 1]},
+        {"xy": [True, 1]},
+        {"xy": [float("nan"), 1]},
+    ],
+)
+def test_summary_unrecognized_finding_cannot_establish_a_jog(row):
+    report = _supplied(
+        "routing", jogs={"coverage": {}, "findings": [row], "unresolved": []}
+    )
+    brief = summarize_review(report)
+    assert brief["unmapped"] == ["/checks/jogs"]
+    assert "jogs" not in brief["groups"]
+
+
+def test_summary_reason_only_unresolved_rows_are_not_findings():
+    report = _supplied(
+        "routing",
+        jogs={
+            "coverage": {},
+            "findings": [],
+            "unresolved": [{"reason": "unsupported"}],
+        },
+    )
+    report.update(status="incomplete", advisory=[], missing=["jogs"])
+    brief = summarize_review(report)
+    group = brief["groups"]["jogs"]
+    assert group["count"] == 0 and group["unresolved_reasons"] == {"unsupported": 1}
+    hit = group["unresolved_detail"]["examples"][0]
+    assert _resolve(report, hit["pointer"]) == {"reason": "unsupported"}
+    assert hit["location_unavailable"]
+
+
+def test_summary_counts_audit_families_and_preserves_partial_results():
+    failures = {
+        "shorts": [("a", "b")],
+        "disconnected": {"USB/~D": [["a", "b"], ["c"]]},
+        "isolated_fills": [("G", ["fill"])],
+        "open_ends": [("G", 7, (8, 9))],
+        "point_contacts": [("a", "c", 2, [8, 9])],
+        "inside_drill": ["t1", "t2"],
+    }
+    report = _supplied("copper", connectivity=failures)
+    report.update(status="failed", failures=list(failures), advisory=[])
+    brief = summarize_review(report)
+    for name, rows in failures.items():
+        group = brief["groups"][name]
+        assert group["count"] == len(rows)
+        hit = group["examples"][0]
+        assert _resolve(report, hit["pointer"]) == (
+            rows["USB/~D"] if name == "disconnected" else rows[0]
+        )
+    assert brief["groups"]["point_contacts"]["examples"][0]["xy"] == [8, 9]
+    assert brief["groups"]["inside_drill"]["examples"][0]["primitive_ids"] == ["t1"]
+    failures["open_ends"] = None
+    report["failures"].remove("open_ends")
+    report["missing"].append("open_ends")
+    zero = summarize_review(report, examples_per_check=0)
+    assert (
+        zero["failures"] == report["failures"] and zero["missing"] == report["missing"]
+    )
+    assert zero["unmapped"] == ["/checks/connectivity/open_ends"]
+    assert zero["groups"]["inside_drill"]["omitted"] == 2
+    assert all(not group["examples"] for group in zero["groups"].values())
+
+
+def test_summary_groups_by_layer_net_and_region_before_repeating():
+    rows = []
+    report = _supplied(
+        "routing", jogs={"findings": rows, "coverage": {}, "unresolved": []}
+    )
+    for layer, net, region, uid, x in (
+        (2, "A", "west", "z", 5),
+        (1, "B", "west", "b", 5),
+        (1, "A", "east", "a", 5),
+        (1, "A", "west", "w", 5),
+        (2, "A", "west", "x", 500),
+    ):
+        rows.append(
+            {
+                "layer": layer,
+                "net": net,
+                "region": region,
+                "primitive_ids": [uid],
+                "xy": (x, 0),
+            }
+        )
+    for _ in range(2):
+        group = summarize_review(report, examples_per_check=5)["groups"]["jogs"]
+        assert (group["groups"], group["group_count"]) == (4, 2)
+        hits = group["examples"]
+        assert [hit["primitive_ids"][0] for hit in hits] == ["x", "a", "w", "b", "z"]
+        assert all(_resolve(report, hit["pointer"])["xy"] == hit["xy"] for hit in hits)
+        rows.reverse()
+    rows[0]["primitive_ids"] = [str(i) for i in range(100)]
+    sample = summarize_review(report)["groups"]["jogs"]["examples"][0]
+    assert len(sample["primitive_ids"]) + sample["omitted"]["primitive_ids"] == 100
+
+
+def test_summary_covered_trace_still_needs_continuity_after_refill():
+    trace = Trace("V", 2, 0.2, (1, 1), (3, 1), "feed")
+    pads = []
+    for pin, xy in enumerate((trace.a, trace.b), 1):
+        land = Point(xy).buffer(0.3)
+        pads.append(Pad("J", str(pin), "V", (2,), xy, land, land, Point(), False))
+    board = CopperBoard(pads, [trace], [], [("V", 2, box(0, 0, 4, 2))], box(0, 0, 5, 3))
+    report = _supplied("copper", track_coverage=quality.track_coverage(board))
+    group = summarize_review(report)["groups"]["track_coverage"]
+    hit = group["examples"][0]
+    assert hit["primitive_ids"] == ["feed"]
+    assert hit["coverage"]["traces"] == hit["coverage"]["covered"] == 1
+    assert group["follow_up"] == "refill_and_check_continuity_if_changed"
+    assert not replace(board, zones=[]).audit()["disconnected"]
+    assert "V" in replace(board, traces=[], zones=[]).audit()["disconnected"]

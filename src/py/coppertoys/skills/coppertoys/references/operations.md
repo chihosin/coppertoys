@@ -52,6 +52,20 @@ For a bounded headless script, use `with Client(client_path).task() as task:` an
 
 On macOS, a task may gracefully stop its own isolated Pro server after checking the launch directory, socket, process, windows and session history. It leaves existing servers running. If a check fails or another participant appears, leave the service alone. Never infer ownership from an empty session list or issue a global stop.
 
+## Diagnose a failed desktop task
+
+Keep the original error code. Check `error.diagnostics` in CLI JSON or catch `EasyEDAError` outside `Client.task()` and read `error.desktop_context`. The Python property filters out project details. Full diagnostics can include sheet names, paths, and consistency results.
+
+| Field | Meaning |
+| --- | --- |
+| `stage` | The observed failure during `preflight`, `launch`, `open`, `identity`, `mode`, `invoke`, `consistency`, `close`, or `cleanup`. An invocation timeout alone cannot identify a sheet wait. |
+| `bridge` | `borrowed` means the task observed a connected bridge. `private` identifies a private launch attempt. Neither value proves current ownership. |
+| `attempts` | Number of open commands issued by the task. Help and status probes do not count. |
+| `session_acquired` | The task recorded ownership of at least one session. A false value leaves any resources created during an interrupted open unverified. |
+| `cleanup` | `no_owned_session` means the task acquired none. `closed` covers confirmed session closures only. `failed` records a cleanup error even when another operation failed first. |
+
+Treat absent or `unknown` facts as unresolved. For example, `BRIDGE_NOT_READY` at `open` with one attempt and no ownership record can leave a window behind. Check the session inventory and the copy digest. Never retry an ambiguous write or close an unidentified session.
+
 ## Use a ctc managed window
 
 `ctc session-check` checks opening, reading and closing with a temporary copy under an existing local working directory. To retain a session, use `desktop launch` and a fresh directory `COPY_DIR`. The following operations require a verified local copy.

@@ -7,7 +7,7 @@ from runpy import run_path
 
 from coppertoys import Project, quality
 from coppertoys.copper import CopperBoard
-from coppertoys.review import review_project
+from coppertoys.review import review_project, summarize_review
 
 
 def example(output: Path) -> None:
@@ -18,11 +18,12 @@ def example(output: Path) -> None:
     result = review_project(
         project, checks=["routing", "copper", "silk"], labels=labels
     )
+    brief = summarize_review(result)
+    hit = brief["groups"]["acute_junctions"]["examples"][0]
     board = CopperBoard.from_project(project)
-    pad = board.pads[0]
     for visible in (True, False):
         svg = quality.review_svg(
-            board, layer=pad.layers[0], focus=pad.identity, pours=visible
+            board, layer=hit["layer"], xy=hit["xy"], net=hit["net"], pours=visible
         )
         (output / ("zones.svg" if visible else "objects.svg")).write_text(
             svg, encoding="utf-8"
@@ -31,6 +32,7 @@ def example(output: Path) -> None:
         json.dumps(result, indent=2, allow_nan=False), encoding="utf-8"
     )
     print(result["status"], result["advisory"], result["missing"])
+    print(hit["pointer"], hit["net"], hit["primitive_ids"], hit["xy"])
 
 
 if __name__ == "__main__":

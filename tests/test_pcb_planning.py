@@ -2,7 +2,9 @@
 
 import json
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from coppertoys import EasyEDAProject, Project, profiles
@@ -24,6 +26,47 @@ def _edit(path, **values):
     data = json.loads(path.read_text())
     data.update(values)
     path.write_text(json.dumps(data))
+
+
+def _comparisons(report):
+    rows = {item["field"]: item for item in report["comparison"]}
+    assert len(rows) == len(report["comparison"])
+    return rows
+
+
+def test_explain_saved_origins_and_unread_defaults(tmp_path, monkeypatch):
+    path = _blank(tmp_path / "Orbit")
+    capture = Mock(side_effect=AssertionError("Saved planning must not open Pro"))
+    monkeypatch.setattr(planning, "capture_board", capture)
+    plain = profiles.plan_pcb(path)
+    explained = profiles.plan_pcb(path, explain=True)
+    rows = _comparisons(explained)
+    assert rows["layers"]["source"] == "saved.layers"
+    assert rows["stackThicknessMm"]["origin"] == "starter"
+    assert rows["track_mil"] == {
+        "field": "track_mil",
+        "origin": "starter",
+        "source": "rules.defaults.track_mil",
+        "scope": "board_defaults",
+        "readback": "saved",
+        "unit": "mil",
+        "target": 5,
+        "current": None,
+        "relation": "unknown",
+        "missing": "board_defaults",
+    }
+    del explained["comparison"]
+    assert explained == plain
+    selected = _comparisons(profiles.plan_pcb(path, layers=2, explain=True))
+    assert selected["layers"]["origin"] == "option"
+    assert selected["layers"]["relation"] == "equal"
+    profiles.init_profile(tmp_path, pcb=True)
+    profile = _comparisons(profiles.plan_pcb(path, layers=2, explain=True))
+    assert profile["layers"]["origin"] == "profile"
+    assert profile["track_mil"]["target"] == 5
+    assert profile["track_mil"]["origin"] == "profile"
+    capture.assert_not_called()
+    assert Project.read(path).digest == plain["target"]["digest"]
 
 
 def test_starter_and_scoped_decision(tmp_path):
@@ -65,6 +108,43 @@ def test_starter_and_scoped_decision(tmp_path):
     assert not (tmp_path / "bad").exists()
     (path.parent / "extra.txt").write_text("updated")
     assert profiles.plan_pcb(path)["review_id"] != updated["review_id"]
+
+
+def test_explain_preserves_legacy_rule_receipt_without_consent_to_placement(tmp_path):
+    from coppertoys.profiles.references import fingerprint
+
+    path = _blank(tmp_path / "Orbit")
+    profiles.init_profile(tmp_path, pcb=True)
+    draft = profiles.plan_pcb(path)
+    targets = draft["proposed"]
+    del targets["pcb"]["placementReview"]
+    legacy = fingerprint(
+        [
+            draft["target"],
+            targets,
+            draft["current"],
+            draft["protected"],
+            False,
+            draft["hints"],
+            sorted(draft["pending"]),
+            draft["conflicts"],
+            draft["nativeConflicts"],
+        ]
+    )
+    assert legacy != draft["review_id"]
+    _edit(
+        tmp_path / "easyeda/pcb.json", decision={"reviewId": legacy, **draft["target"]}
+    )
+    plan = profiles.plan_pcb(path, explain=True)
+    assert plan["status"] == "confirmed" and plan["review_id"] == legacy
+    del plan["comparison"]
+    assert plan == profiles.plan_pcb(path)
+    facts = {
+        "target": draft["target"],
+        "outlineMm": [[0, 0], [25, 0], [25, 10], [0, 10]],
+        "parts": {"R1": [4, 3, 0, "top"]},
+    }
+    assert profiles.review_placement(path, facts)["status"] == "pending"
 
 
 def test_project_priority_and_copy(tmp_path):
@@ -110,6 +190,13 @@ def test_partial_profile_and_review_only(tmp_path):
     )
     result = profiles.plan_pcb(p.manifest, destination=tmp_path / "copy")
     assert result["proposed"]["rules"]["defaults"]["track_mil"] == 8
+    explained = profiles.plan_pcb(p.manifest, explain=True)
+    assert "routingPreferences" not in explained["proposed"]["pcb"]
+    rows = _comparisons(explained)
+    assert rows["track_mil"]["origin"] == "derived"
+    assert rows["track_mil"]["source"] == "pcb.ordinarySignal.preferredWidthMil"
+    assert rows["track_min_mil"]["source"] == "pcb.ordinarySignal.escapeWidthMil"
+    assert rows["via_outer_mil"]["origin"] == "starter"
     assert result["hints"]["usb"] == ["D+", "D-"]
     assert (
         profiles.load_profile(result["output"]).data["sources"]["pcb"]["file"]
@@ -283,6 +370,9 @@ def test_rf_hint_on_empty_board_preserves_explicit_choices(tmp_path):
     assert report["current"]["layers"] == 2
     assert len(report["proposed"]["stackup"]["copperOz"]) == 4
     assert report["hints"]["rf"] == ["RF_ANT"]
+    layers = _comparisons(profiles.plan_pcb(path, explain=True))["layers"]
+    assert layers["origin"] == "derived" and layers["source"] == "hints.rf"
+    assert layers["relation"] == "different"
     assert report["proposed"]["pcb"]["specialNets"] == {}
     assert (
         len(profiles.plan_pcb(path, layers=2)["proposed"]["stackup"]["copperOz"]) == 2
@@ -293,8 +383,6 @@ def test_rf_hint_on_empty_board_preserves_explicit_choices(tmp_path):
 
 
 def test_native_conflict_snapshot_and_private_evidence(tmp_path, monkeypatch):
-    from dataclasses import replace
-
     p = board(tmp_path / "source", row("NET", ("XTAL_N",)))
     capture = sample(p)
     capture.target.update(board=p.board().uuid, pcb=p.board().pcb.uuid)
@@ -336,6 +424,164 @@ def test_native_conflict_snapshot_and_private_evidence(tmp_path, monkeypatch):
     assert accepted["nativeConflicts"] == r["nativeConflicts"]
     assert "another-receipt" not in text
     assert profiles.load_profile(doc).data["files"]["pcb"].get("decision") is None
+    explained = profiles.plan_pcb(
+        p.manifest,
+        native=True,
+        profile=r["output"],
+        approved=r["review_id"],
+        destination=tmp_path / "explained",
+        explain=True,
+    )
+    rows = _comparisons(explained)
+    assert rows["via_outer_mil"] == {
+        "field": "via_outer_mil",
+        "origin": "profile",
+        "source": "rules.defaults.via_outer_mil",
+        "scope": "board_defaults",
+        "readback": "native",
+        "unit": "mil",
+        "target": 15,
+        "current": 20,
+        "minimum": 16,
+        "maximum": 80,
+        "relation": "below_minimum",
+    }
+    assert rows["via_drill_mil"]["relation"] == "below_minimum"
+    assert explained["status"] == "confirmed"
+    assert "decision" not in explained["proposed"]["pcb"]["placementReview"]
+
+    def files(result):
+        root = Path(result.pop("output")).parent
+        return {
+            f.relative_to(root): f.read_bytes() for f in root.rglob("*") if f.is_file()
+        }
+
+    del explained["comparison"]
+    assert files(explained) == files(accepted)
+    assert explained == accepted
+
+
+def test_explain_native_defaults_limits_and_protected_scopes(tmp_path, monkeypatch):
+    p = board(tmp_path / "source")
+    capture = sample(p, "mm")
+    capture.target.update(board=p.board().uuid, pcb=p.board().pcb.uuid)
+    capture.value("region").append({"name": "RF", "Track": "wide"})
+    read = Mock(return_value=capture)
+    monkeypatch.setattr(planning, "capture_board", read)
+    profiles.init_profile(tmp_path, pcb=True)
+    _edit(
+        tmp_path / "easyeda/stackup.json", dielectrics=[{"thicknessMm": 1.48, "er": 4}]
+    )
+    planned = profiles.plan_pcb(p.manifest, native=True, explain=True)
+    read.assert_called_once()
+    rows = _comparisons(planned)
+    assert planned["protected"]["region"] == [{"name": "RF", "Track": "wide"}]
+    assert planned["protected"]["net"][0]["Track"] == "wide"
+    assert {item["scope"] for item in rows.values()} == {"board_defaults", "stackup"}
+    track = rows["track_mil"]
+    assert track["unit"] == "mil" and track["relation"] == "different"
+    assert (track["minimum"], track["current"], track["maximum"]) == (4, 8, 100)
+    assert track["target"] == 5 and not planned["nativeConflicts"]
+    assert rows["via_drill_mil"]["relation"] == "equal"
+    assert rows["track_clearance_mil"]["relation"] == "equal"
+    assert rows["pour_clearance_mil"]["relation"] == "different"
+    assert rows["pour_clearance_mil"]["current"] == 9
+    assert rows["smd_connection"]["unit"] is None
+    assert rows["stackThicknessMm"]["current"] == pytest.approx(1.56972)
+    gap = rows["dielectricMm"]
+    assert gap["relation"] == "different" and gap["unit"] == "mm"
+    assert gap["current"] == pytest.approx([1.4986]) and gap["target"] == [1.48]
+
+    rules = tmp_path / "easyeda/rules.json"
+    defaults = json.loads(rules.read_text())["defaults"]
+    _edit(
+        rules,
+        defaults=dict(defaults, track_mil=101, via_outer_mil=81, via_drill_mil=41),
+    )
+    conflict = profiles.plan_pcb(p.manifest, native=True, explain=True)
+    rows = _comparisons(conflict)
+    for key in ("track_mil", "via_outer_mil", "via_drill_mil"):
+        assert rows[key]["relation"] == "above_maximum"
+    assert conflict["status"] == "conflict" and not conflict["nativeConflicts"]
+    del conflict["comparison"]
+    assert conflict == profiles.plan_pcb(p.manifest, native=True)
+    with pytest.raises(ValueError):
+        profiles.plan_pcb(
+            p.manifest,
+            native=True,
+            explain=True,
+            approved=conflict["review_id"],
+            destination=tmp_path / "bad",
+        )
+    assert not (tmp_path / "bad").exists()
+
+
+def test_explain_missing_native_scopes_and_stale_decision(tmp_path, monkeypatch):
+    p = board(tmp_path / "source")
+    capture = sample(p)
+    capture.target.update(board=p.board().uuid, pcb=p.board().pcb.uuid)
+    monkeypatch.setattr(planning, "capture_board", lambda *a, **kw: capture)
+    key = profiles.plan_pcb(p.manifest, native=True)["review_id"]
+    for scope in ("configuration", "stackup", "region"):
+        capture.scopes[scope] = {"status": "missing"}
+    report = profiles.plan_pcb(p.manifest, native=True, explain=True)
+    rows = _comparisons(report)
+    assert rows["layers"]["readback"] == "saved"
+    assert rows["stackThicknessMm"]["missing"] == "stackup"
+    assert rows["track_mil"]["readback"] == "native"
+    assert rows["track_mil"]["missing"] == "board_defaults"
+    assert rows["track_mil"]["relation"] == "unknown"
+    assert "minimum" not in rows["track_mil"] and "maximum" not in rows["track_mil"]
+    assert "region: missing target readback" in report["pending"]
+    assert report["requiresNativeChanges"] is None
+    with pytest.raises(ValueError):
+        profiles.plan_pcb(
+            p.manifest,
+            native=True,
+            explain=True,
+            approved=key,
+            destination=tmp_path / "bad",
+        )
+    assert not (tmp_path / "bad").exists()
+
+
+def test_mixed_clearances_preserve_only_independent_size_evidence(
+    tmp_path, monkeypatch
+):
+    p = board(tmp_path / "source")
+    capture = sample(p, "mm")
+    capture.target.update(board=p.board().uuid, pcb=p.board().pcb.uuid)
+    config = capture.value("configuration")["config"]
+    spacing = config["Spacing"]["Safe Spacing"]["safe"]["tables"]["1"]["content"]
+    spacing[1][0] = 0.2
+    config["Physics"]["Track"]["t"]["form"]["data"]["1"]["minValue"] = 0.1524
+    capture.value("region").append({"name": "RF", "Track": "wide"})
+    read = Mock(return_value=capture)
+    monkeypatch.setattr(planning, "capture_board", read)
+    plain = profiles.plan_pcb(p.manifest, native=True)
+    assert "defaults" not in plain["current"] and not plain["nativeConflicts"]
+    read.reset_mock()
+    explained = profiles.plan_pcb(p.manifest, native=True, explain=True)
+    read.assert_called_once()
+    rows = _comparisons(explained)
+    assert rows["track_clearance_mil"]["relation"] == "unknown"
+    assert rows["track_min_mil"]["current"] == 6
+    track = rows["track_mil"]
+    assert track["partial"] and track["relation"] == "below_minimum"
+    assert (track["minimum"], track["current"], track["maximum"]) == (6, 8, 100)
+    assert rows["via_outer_mil"]["partial"] and rows["via_outer_mil"]["current"] == 20
+    assert rows["via_drill_mil"]["relation"] == "equal"
+    assert rows["via_drill_mil"]["maximum"] == 40
+    assert explained["requiresNativeChanges"] is None
+    assert explained["protected"]["region"] == [{"name": "RF", "Track": "wide"}]
+    del explained["comparison"]
+    assert explained == plain
+
+    read.return_value = replace(capture, issues=("configuration: conflicting limits",))
+    rejected = profiles.plan_pcb(p.manifest, native=True, explain=True)
+    track = _comparisons(rejected)["track_mil"]
+    assert track["relation"] == "unknown" and track["current"] is None
+    assert "minimum" not in track and "partial" not in track
 
 
 def test_untrusted_net_names_do_not_create_profile_links(tmp_path):
