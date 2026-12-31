@@ -9,7 +9,7 @@ Compare routes from the accepted baseline. Protect the actual return path, clear
 | Need | Optional SDK tools |
 | --- | --- |
 | Coupled paths | `differential_route` and `return_corridors` for explicit path and reference reservations. Refresh reservations when geometry changes. |
-| Signal escapes | `route` supports grid search, bend cost and via budgets. Use `Design.trace` and `Design.via` for chosen paths. |
+| Signal escapes | `route` supports grid search, bend cost and via budgets. Choose `routing_style="orthogonal-45"` for regular single-ended runs through off-grid endpoints. Use `Design.trace` and `Design.via` for chosen paths. |
 | Ground and power | `stitch_return`, `power_pour` and `Design.pour`. Measure what actually connects after refill. |
 | Evaluate a candidate | [Review and compare actual geometry](quality.md#inspect-a-candidate-or-a-delivered-board). Electrical needs can justify a geometric exception. |
 

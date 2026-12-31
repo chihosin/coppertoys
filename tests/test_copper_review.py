@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("shapely")
 from coppertoys import quality
 from coppertoys.copper import CopperBoard, CopperEvidenceError, PlanGeometry, Trace, Via
+from coppertoys.review import summarize_review
 from shapely import LineString, Point, Polygon, box
 from shapely.affinity import translate
 
@@ -56,6 +57,82 @@ def test_via_attribution_and_radial_approach():
     (hit,) = quality.copper_notches(board)["findings"]
     assert hit["primitive_ids"] == ["offset", "via"]
     assert hit["angle"] == pytest.approx(41.41, abs=0.1)
+
+
+def test_site_examples_distinguish_contour_sources_and_covered_strokes():
+    board = coupon()
+    contours = quality.copper_notches(board)
+    (corner,) = contours["findings"]
+    smallest = dict(corner, xy=(0, 0), angle=11.17826)
+    contours["findings"].extend([smallest, dict(smallest)])
+    contours["unresolved"].append(dict(corner, net=None, angle=5, reason="ambiguous"))
+    pad = dict(smallest, ref="J1", pin="2", local_id="a", primitive_ids=["diag"])
+    pads = {
+        "evidence": "supplied",
+        "preview": [pad, dict(pad, local_id="b")],
+        "exposed": [
+            pad,
+            dict(pad, ref="", local_id="land"),
+            dict(pad, ref="", local_id=""),
+        ],
+    }
+    board.zones[0] = ("S", 1, board.edge)
+    covered = quality.track_coverage(board)
+    (trace,) = covered["findings"]
+    covered["findings"].extend([dict(trace), dict(trace, primitive_ids=["other"])])
+    report = {
+        "checks": {
+            "copper_notches": contours,
+            "pad_notches": pads,
+            "track_coverage": covered,
+        },
+        "requested": ["routing", "copper"],
+        "evidence": "supplied",
+        "policy": {},
+        "status": "incomplete",
+        "advisory": ["copper_notches", "pad_notches"],
+        "failures": [],
+        "missing": ["copper_notches"],
+    }
+    summary = summarize_review(report, sites=True)
+    sites = summary["sites"]
+    notches = sites["copper_notches"]
+    assert notches["source"] == "post_drill" and notches["site_count"] == 2
+    assert notches["unresolved_pointers"] == ["/checks/copper_notches/unresolved/0"]
+    (hit,) = notches["examples"]
+    assert hit["min_angle_deg"] == 11.17826 and hit["rows"] == 2
+    assert (
+        hit["xy"] == [0, 0]
+        and hit["pointers"][0] == "/checks/copper_notches/findings/1"
+    )
+    assert sites["pad_notches"]["source"] == "exposed"
+    assert sites["pad_notches"]["site_count"] == 2
+    assert sites["pad_notches"]["unresolved"] == 1
+    assert sites["pad_notches_preview"]["site_count"] == 2
+    assert sites["pad_notches_preview"]["source"] == "preview"
+    tracks = sites["track_coverage"]
+    assert tracks["source"] == "frozen_copper" and tracks["site_count"] == 2
+    assert tracks["examples"][0]["rows"] == 2
+    assert (
+        summary["groups"]["track_coverage"]["follow_up"]
+        == "refill_and_check_continuity_if_changed"
+    )
+    contours["source"] = "image"
+    assert (
+        summarize_review(report, sites=True)["sites"]["copper_notches"]["source"]
+        == "image"
+    )
+    with pytest.raises(ValueError):
+        summarize_review(dict(report, evidence="plan"), sites=True)
+    with pytest.raises(ValueError):
+        summarize_review(
+            dict(
+                report,
+                checks={"track_coverage": dict(covered, evidence="plan")},
+                evidence="plan",
+            ),
+            sites=True,
+        )
 
 
 def test_hole_winding_distinguishes_empty_wedges_from_outward_tips():

@@ -178,4 +178,6 @@ Pass `region_sets` for known overlapping regions and `native_checks=(old_check, 
 
 ## PCB review preferences
 
+To include authored route geometry, set `routingPreferences.style` to `orthogonal-45` or `rounded-45-90`. Use `netStyles` inside that object for exact net names. Set both members of a declared pair consistently. Supply `minimumRadiusMm` only for a known design limit. See [route evidence](quality.md#inspect-a-candidate-or-a-delivered-board).
+
 Project `pcb.json` can override starter `routingPreferences` booleans for `preferCenteredPadEntry`, `avoidUnnecessaryBends`, `avoidAcuteCopperCorners` and `reviewCoveredTracks`. These select advisories while preserving measurements. For a scoped review, a linked `pcb.json` with `format: easyeda.pcb-intent.v1` and these preferences is sufficient. Comparing layout intent still needs signal widths or linked rules. `silkscreen.editableText` defaults to true for board labels. Artwork may include vector logos. [Review](quality.md#inspect-a-candidate-or-a-delivered-board) the actual result against the expected labels and the intended circuit.

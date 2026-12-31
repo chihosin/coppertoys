@@ -101,7 +101,13 @@ def test_hard_constraints_before_ranking(tmp_path, monkeypatch):
     a, b, c = option("A", 30, 2), option("B", 25, 1), option("C", 10, 4)
     c["verified"]["returnPath"] = False
     inputs = {"digest": p.digest, "adjustableOutline": True, "candidates": [a, b, c]}
-    assert run()["ranking"] == ["A", "B"]
+    original = run()
+    assert original["ranking"] == ["A", "B"]
+    policy["routingPreferences"] = {"style": "rounded-45-90", "minimumRadiusMm": 0.5}
+    rounded = run()
+    for key in ("candidates", "ranking", "rules", "metrics"):
+        assert rounded[key] == original[key]
+    del policy["routingPreferences"]
     policy["rankFeasibleLayoutsBy"].reverse()
     assert run()["ranking"] == ["B", "A"]
     inputs["adjustableOutline"] = False

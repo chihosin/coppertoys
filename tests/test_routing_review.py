@@ -12,6 +12,7 @@ pytest.importorskip("shapely")
 from coppertoys._routing_review import pad_entries, pad_side_contacts, routing_jogs
 from coppertoys.copper import CopperBoard, PlanGeometry, Trace, Via
 from coppertoys.design import Pad
+from coppertoys.review import summarize_review
 from shapely import Point, Polygon, box
 from shapely.affinity import rotate
 
@@ -71,6 +72,38 @@ def test_jogs_do_not_join_unrelated_or_bridged_geometry():
     (row,) = routing_jogs(board(p, q, r, vias=[replace(via, unused=(1,))]))["findings"]
     assert row["kind"] == "jog"
     assert row["net"] == "A" and row["layer"] == 1
+
+
+def test_jog_sites_preserve_paths_at_the_same_bend():
+    path = chain([(0, 0), (1, 0), (1.2, 0.2), (3, 0.2)])
+    jogs = routing_jogs(board(*path))
+    (row,) = jogs["findings"]
+    jogs["findings"].extend(
+        [
+            dict(row),
+            dict(row, points=[*row["points"][:-1], (4, 0.2)]),
+            dict(row, primitive_ids=["A", "B", "C"]),
+            dict(row, points=[]),
+        ]
+    )
+    report = {
+        "checks": {"jogs": jogs},
+        "requested": ["routing"],
+        "evidence": "supplied",
+        "policy": {},
+        "status": "review",
+        "advisory": ["jogs"],
+        "failures": [],
+        "missing": [],
+    }
+    family = summarize_review(report, sites=True, examples_per_check=3)["sites"]["jogs"]
+    assert family["row_count"] == 5 and family["site_count"] == 3
+    assert family["unresolved"] == 1
+    assert [site["rows"] for site in family["examples"]] == [2, 1, 1]
+    assert family["examples"][0]["pointers"] == [
+        "/checks/jogs/findings/0",
+        "/checks/jogs/findings/1",
+    ]
 
 
 def test_entry_on_branch_inside_pad_measures_perpendicular_offset():

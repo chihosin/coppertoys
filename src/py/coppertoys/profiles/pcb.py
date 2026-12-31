@@ -122,21 +122,49 @@ def validate_target(role, data):
             raise ValueError("Dielectrics leave no thickness for copper")
 
 
+ORDINARY = "orthogonal-45"
+ROUNDED = "rounded-45-90"
+STYLE_FIELDS = {"style", "netStyles", "minimumRadiusMm"}
+
+
+def validate_style(options, *, runtime=False):
+    modes = (ORDINARY, ROUNDED)
+    allowed = STYLE_FIELDS | ({"paths", "inputGridMm"} if runtime else set())
+    overrides = options.get("netStyles", {})
+    if (
+        options.keys() - allowed
+        or options.get("style") not in modes
+        or not isinstance(overrides, dict)
+        or any(not _label(n) or v not in modes for n, v in overrides.items())
+        or any(
+            k in options and not _positive(options[k])
+            for k in ("minimumRadiusMm", "inputGridMm")
+        )
+        or not isinstance(options.get("paths", []), list)
+    ):
+        raise ValueError("Invalid routingPreferences style")
+
+
 def validate_preferences(pcb):
     if "routingPreferences" in pcb:
         prefs = pcb["routingPreferences"]
         if (
             not isinstance(prefs, dict)
             or set(prefs)
+            - STYLE_FIELDS
             - {
                 "preferCenteredPadEntry",
                 "avoidUnnecessaryBends",
                 "avoidAcuteCopperCorners",
                 "reviewCoveredTracks",
             }
-            or any(type(v) is not bool for v in prefs.values())
+            or any(
+                type(v) is not bool for k, v in prefs.items() if k not in STYLE_FIELDS
+            )
         ):
             raise ValueError("Invalid routingPreferences")
+        if prefs.keys() & STYLE_FIELDS:
+            validate_style({k: prefs[k] for k in prefs.keys() & STYLE_FIELDS})
     silk = pcb.get("silkscreen", {})
     if not isinstance(silk, dict) or type(silk.get("editableText", True)) is not bool:
         raise ValueError("Invalid silkscreen policy")

@@ -133,6 +133,8 @@ A layer name cannot establish a return path. For example, a split in the L3 copp
 
 ### Routing choices
 
+This example selects `orthogonal-45` for [route review](../../docs/sdk/pcb-inspection.md#review-directions-and-rounded-bends). Keep a short step when the direct connection would be oblique. Use `routingPreferences.netStyles` for named routes with agreed rounded transitions. Check both members of a declared pair.
+
 The effective rule for the target net, layer, and region sets the permitted range. The example below applies to ordinary signals within that range.
 
 | Width in this example | Meaning |

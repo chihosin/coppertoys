@@ -30,6 +30,11 @@ def add_pcb_commands(
         help="Show counts and representative examples with pointers into the full review.",
     )
     review.add_argument(
+        "--sites",
+        action="store_true",
+        help="With --summary, group routing and copper observations by exact site.",
+    )
+    review.add_argument(
         "--only",
         action="append",
         choices=("routing", "copper", "power", "silk"),
@@ -131,6 +136,8 @@ def add_pcb_commands(
 
 def dispatch_pcb(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if args.action == "review":
+        if args.sites and not args.summary:
+            raise EasyEDAError("INVALID_MODE", "--sites requires --summary")
         try:
             from .review import review_project, summarize_review
 
@@ -152,7 +159,7 @@ def dispatch_pcb(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 profile=args.profile,
             )
             if args.summary:
-                result = summarize_review(result)
+                result = summarize_review(result, sites=args.sites)
             return result, {"failed": 3, "incomplete": 2}.get(result["status"], 0)
         except ImportError as exc:
             raise EasyEDAError(

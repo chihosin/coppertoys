@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 
 from . import quality
 from ._review_checks import _pad_bodies
 from ._review_summary import summarize_review
-from .copper import CopperBoard, _matches_source, copper_issues
+from .copper import CopperBoard, UnsupportedCopper, _matches_source, copper_issues
 from .design import Design, records
-from .eprj3 import Project, digest, inventory
+from .eprj3 import Project, _same_value, digest, inventory
 from .profiles.pcb import preset
 from .profiles.planning import _select
 
@@ -28,7 +29,18 @@ def _policy(profile):
     }
 
 
-def _review(design, geometry, *, checks, profile, labels, rules):
+def _review(
+    design,
+    geometry,
+    *,
+    checks,
+    profile,
+    labels,
+    rules,
+    routing_style=None,
+    target=None,
+    gaps=(),
+):
     requested = (
         tuple(checks) if checks is not None else ("routing", "copper", "power", "silk")
     )
@@ -37,6 +49,8 @@ def _review(design, geometry, *, checks, profile, labels, rules):
     if labels is not None and "silk" not in requested:
         raise ValueError("Expected labels require a silk review")
     policy = _policy(profile)
+    if routing_style is not None and "routing" not in requested:
+        raise ValueError("Routing style requires a routing review")
     sections, failures, advisory, missing = {}, [], [], []
 
     def add(name, result, preference=None):
@@ -48,8 +62,20 @@ def _review(design, geometry, *, checks, profile, labels, rules):
         ):
             advisory.append(name)
 
-    if "routing" in requested:
-        sections["routing"] = quality.routing_profile(geometry.traces, shorter_than=0)
+    prefs = policy["routingPreferences"]
+    if gaps:
+        from ._route_style import assess
+
+        add("routing_style", assess(design, prefs, routing_style, gaps=gaps))
+    elif "routing" in requested:
+        from ._routing_review import _indices, _jogs, _pad_entries
+        from .geometry import track_details
+
+        details = track_details(geometry.traces, shorter_than=0)
+        contacts = _indices(geometry, include_vias=True)
+        sections["routing"] = quality._routing_profile(details, 0)
+        if details.get("unresolved"):
+            missing.append("routing")
         corners = policy["routingPreferences"]["avoidAcuteCopperCorners"]
         if corners and sections["routing"]["acute_junctions"]:
             advisory.append("acute_junctions")
@@ -61,13 +87,32 @@ def _review(design, geometry, *, checks, profile, labels, rules):
             ]
         ):
             advisory.append("pad_notches")
-        add("jogs", quality.routing_jogs(geometry), "avoidUnnecessaryBends")
-        add("pad_entries", quality.pad_entries(geometry), "preferCenteredPadEntry")
+        add("jogs", _jogs(geometry, details, contacts), "avoidUnnecessaryBends")
+        crossings = [] if routing_style is not None or "style" in prefs else None
+        add(
+            "pad_entries",
+            _pad_entries(geometry, crossings=crossings),
+            "preferCenteredPadEntry",
+        )
         add(
             "pad_side_contacts",
             quality.pad_side_contacts(geometry),
             "preferCenteredPadEntry",
         )
+        if crossings is not None:
+            from ._route_style import RouteContext, assess
+
+            context = RouteContext(
+                geometry,
+                details,
+                contacts[0],
+                crossings,
+                sections["jogs"]["findings"],
+            )
+            add(
+                "routing_style",
+                assess(design, prefs, routing_style, target=target, context=context),
+            )
     if "copper" in requested:
         if geometry.evidence == "plan":
             missing.append("copper")
@@ -115,7 +160,11 @@ def _review(design, geometry, *, checks, profile, labels, rules):
         else "review"
         if advisory
         else "measured",
-        "evidence": geometry.evidence if set(requested) != {"silk"} else "records",
+        "evidence": "plan"
+        if gaps
+        else geometry.evidence
+        if set(requested) != {"silk"}
+        else "records",
         "profile": profile.digest if profile else None,
         "policy": policy,
         "requested": list(requested),
@@ -126,20 +175,39 @@ def _review(design, geometry, *, checks, profile, labels, rules):
     }
 
 
-def review_plan(design: Design, *, checks=None, profile=None, labels=None) -> dict:
-    """Inspect an in-memory candidate. No fills, editor actions or inferred approval."""
+def review_plan(
+    design: Design, *, checks=None, profile=None, labels=None, routing_style=None
+) -> dict:
+    """Inspect a draft without fills or edits. Use routing_style="default" for
+    authored directions, joins and pad exits with profile preferences.
+    """
     from .profiles import load_profile
 
-    return _draft(design, checks, load_profile(profile) if profile else None, labels)
-
-
-def _draft(design, checks, profile, labels):
-    checks = tuple(checks) if checks is not None else None
-    geometry = (
-        CopperBoard.plan_geometry(design)
-        if checks is None or set(checks) != {"silk"}
-        else None
+    return _draft(
+        design,
+        checks,
+        load_profile(profile) if profile else None,
+        labels,
+        routing_style,
     )
+
+
+def _draft(design, checks, profile, labels, routing_style):
+    checks = tuple(checks) if checks is not None else None
+    geometry = None
+    gaps = ()
+    try:
+        if checks is None or set(checks) != {"silk"}:
+            geometry = CopperBoard.plan_geometry(design)
+    except UnsupportedCopper as exc:
+        prefs = _policy(profile)["routingPreferences"]
+        if (
+            not checks
+            or set(checks) != {"routing"}
+            or (routing_style is None and "style" not in prefs)
+        ):
+            raise
+        gaps = exc.gaps
     return _review(
         design,
         geometry,
@@ -147,11 +215,15 @@ def _draft(design, checks, profile, labels):
         profile=profile,
         labels=labels,
         rules=None,
+        routing_style=routing_style,
+        gaps=gaps,
     )
 
 
-def _pending(design, project, checks, profile, labels):
-    result = _draft(design, checks, _select(project.manifest, profile), labels)
+def _pending(design, project, checks, profile, labels, routing_style=None):
+    result = _draft(
+        design, checks, _select(project.manifest, profile), labels, routing_style
+    )
     _verify(project)
     return result
 
@@ -222,6 +294,7 @@ def review_project(
     profile=None,
     labels=None,
     plan=False,
+    routing_style=None,
 ) -> dict:
     """Review a saved revision or its verified native-check/2 or examine evidence.
 
@@ -229,10 +302,14 @@ def review_project(
     without saved fills. Optional labels are a list of {layer, text} records.
     The power screen compares nearby plated lands with native pour settings.
     Review policy comes from the selected DESIGN.md or linked project defaults.
+    routing_style accepts a style name or a mapping with style, netStyles,
+    minimumRadiusMm, inputGridMm, revision-bound paths and optional detours. Use "default" to
+    activate the profile style or orthogonal-45. Omit for legacy profiles.
     """
     if type(plan) is not bool:
         raise ValueError("Use a boolean plan flag")
-    if not isinstance(project, Project):
+    supplied = isinstance(project, Project)
+    if not supplied:
         project = Project.read(project)
     if project.duplicates:
         raise ValueError("Duplicate project records")
@@ -240,7 +317,20 @@ def review_project(
     if len(selected.pcbs) != 1:
         raise ValueError("Select a board with one PCB")
     pcb = selected.pcb
-    design = Design._from_stream(project.streams[pcb.atoms[0].path])
+    name = pcb.atoms[0].path
+    stream = project.streams[name]
+    design = Design._from_stream(stream)
+    if supplied and isinstance(routing_style, dict) and routing_style.get("paths"):
+        active = {
+            uid: [(a.header, a.body) for a in atoms]
+            for uid, atoms in stream.active.items()
+        }
+        if (
+            digest(project.files) != project.digest
+            or sha256(stream.encode()).hexdigest() != project.files.get(name)
+            or not _same_value(design.docs, active)
+        ):
+            raise ValueError("Stale route exception source")
     if design.doc[0][1]["uuid"] != pcb.uuid:
         raise ValueError("Wrong PCB document")
     if evidence is not None and (plan or not isinstance(evidence, dict)):
@@ -250,7 +340,7 @@ def review_project(
         checks = tuple(checks)
     rules = None
     if plan:
-        result = _draft(design, checks, policy, labels)
+        result = _draft(design, checks, policy, labels, routing_style)
     else:
         geometry = None
         if evidence is not None or not checks or set(checks) != {"silk"}:
@@ -262,7 +352,20 @@ def review_project(
             _verify_inputs(design, report, checks)
             rules = report.get("ruleSet")
         result = _review(
-            design, geometry, checks=checks, profile=policy, labels=labels, rules=rules
+            design,
+            geometry,
+            checks=checks,
+            profile=policy,
+            labels=labels,
+            rules=rules,
+            routing_style=routing_style,
+            target=(project.digest, selected.uuid, pcb.uuid),
         )
     _verify(project)
+    if (
+        "routing_style" in result["checks"]
+        and evidence is not None
+        and "report" in evidence
+    ):
+        result["checks"]["routing_style"]["check_sha256"] = evidence.get("sha256")
     return dict(digest=project.digest, board=selected.uuid, pcb=pcb.uuid, **result)

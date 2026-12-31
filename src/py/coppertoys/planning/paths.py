@@ -10,6 +10,8 @@ from math import copysign, dist, isfinite
 
 from shapely import LineString
 
+from .._route_style import ORDINARY
+from .._route_style import direction as line_direction
 from ..design import Design
 from ._space import XY, Space, ViaSpec, check_layer, count, length, pad
 
@@ -36,11 +38,7 @@ def _compact(points):
     return tuple(result)
 
 
-def _simplify(space, layer, points, width, bend_cost):
-    """Replace short off-grid doglegs with a clear octilinear leg at no extra cost."""
-    if len(points) < 3:
-        return points
-    a, b = points[0], points[-1]
+def _connections(a, b):
     dx, dy = b[0] - a[0], b[1] - a[1]
     diagonal = min(abs(dx), abs(dy))
     if diagonal < 1e-9 or abs(abs(dx) - abs(dy)) < 1e-9:
@@ -48,8 +46,27 @@ def _simplify(space, layer, points, width, bend_cost):
     else:
         x, y = copysign(diagonal, dx), copysign(diagonal, dy)
         choices = [(a, (a[0] + x, a[1] + y), b), (a, (b[0] - x, b[1] - y), b)]
+    return choices
+
+
+def _turn(previous, heading):
+    if not previous:
+        return 0
+    u = complex(*previous)
+    v = complex(*heading)
+    relative = u.conjugate() * v
+    if relative.real < abs(relative.imag) - 1e-10 * abs(relative):
+        return None
+    return int(abs(relative.imag) > 1e-10 * abs(relative))
+
+
+def _simplify(space, layer, points, width, bend_cost):
+    """Replace short off-grid doglegs with a clear octilinear leg at no extra cost."""
+    if len(points) < 3:
+        return points
+    a, b = points[0], points[-1]
     budget = LineString(points).length + (len(points) - 2) * bend_cost
-    for choice in choices:
+    for choice in _connections(a, b):
         if LineString(choice).length + (
             len(choice) - 2
         ) * bend_cost <= budget + 1e-9 and space.track(layer, choice, width):
@@ -74,13 +91,18 @@ def route(
     reserved=None,
     max_nodes: int = 30000,
     bounds=None,
+    routing_style: str | None = None,
 ) -> Route:
     """Bounded eight-direction A* between pads, with exact off-grid escape at end.
 
+    Select orthogonal-45 to limit turns to 45 degrees and use axial and
+    diagonal steps at off-grid endpoints. Omitting it keeps direct escapes.
     Costs are in equivalent mm. Bounds limit centre points. State retains the
     incoming direction and new barrel sites. A failed search proves no more
     than exhaustion of this grid or budget.
     """
+    if routing_style not in (None, ORDINARY):
+        raise ValueError("Expected orthogonal-45 for single-ended routing")
     count(max_nodes)
     count(max_vias, minimum=0)
     length(width, positive=True)
@@ -142,13 +164,33 @@ def route(
             for dx, dy in _DIRECTIONS
         ]
         if layer in last.layers and h <= 1.5 * step:
-            moves.append((None, None, goal, (goal[0] - pt[0], goal[1] - pt[1])))
+            if routing_style is None:
+                moves.append((None, None, goal, (goal[0] - pt[0], goal[1] - pt[1])))
+            else:
+                for link in _connections(pt, goal):
+                    delta = (link[1][0] - pt[0], link[1][1] - pt[1])
+                    turn = _turn(direction, delta)
+                    if turn is None or not inside(link[1]):
+                        continue
+                    corner = link[1] if len(link) == 3 else None
+                    terminal = (None, corner, layer, delta, barrels)
+                    charge = (
+                        cost
+                        + sum(dist(a, b) for a, b in pairwise(link))
+                        + (turn + len(link) - 2) * bend_cost
+                    )
+                    if charge < best.get(terminal, float("inf")) and space.track(
+                        layer, link, width
+                    ):
+                        push(state, terminal, goal, charge)
         for u, v, q, heading in moves:
             if u is not None and (
                 not inside(q) or dist(q, goal) < 1e-9 and layer in last.layers
             ):
                 continue
             bend = 0.0
+            if routing_style and _turn(direction, heading) is None:
+                continue
             if direction:
                 dx, dy = direction
                 a, b = heading
@@ -188,6 +230,8 @@ def route(
     while state is not None:
         i, j, layer, _, _ = state
         path.append((layer, goal if i is None else (x0 + i * step, y0 + j * step)))
+        if i is None and j is not None:
+            path.append((layer, j))
         state = parent[state]
     result = design.fork()
     legs = []
@@ -207,6 +251,16 @@ def route(
         for layer, points in legs
     ]
     for layer, points in legs:
+        if routing_style:
+            previous = None
+            for a, b in pairwise(points):
+                delta = (b[0] - a[0], b[1] - a[1])
+                if (
+                    line_direction(a, b)["transverse_mm"] > 1e-9
+                    or _turn(previous, delta) is None
+                ):
+                    raise ValueError("Route lost direction after compaction")
+                previous = delta
         if not space.track(layer, points, width):
             raise ValueError("Route lost clearance after compaction")
         result.trace(first.net, layer, width, points)

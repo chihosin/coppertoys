@@ -230,11 +230,18 @@ def test_changed_decision_reopens_only_its_own_review(reviewed, target, remove):
     assert report["recheck"] == [target]
 
 
-def test_routing_reminder_preserves_placement_and_rule_targets(reviewed):
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"preferCenteredPadEntry": False},
+        {"style": "orthogonal-45", "netStyles": {"RF": "rounded-45-90"}},
+    ],
+)
+def test_routing_reminder_preserves_placement_and_rule_targets(reviewed, settings):
     path, facts, old, new, diff, decision = reviewed
     _edit(
         new.parent / "easyeda/pcb.json",
-        routingPreferences={"preferCenteredPadEntry": False},
+        routingPreferences=settings,
     )
     result = inspection.change_impact(diff, placement=decision, profiles=(old, new))
     assert result["recheck"] == ["routing_preferences"]

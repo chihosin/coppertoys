@@ -4,6 +4,16 @@ from collections import Counter, defaultdict
 from itertools import islice
 from math import isfinite
 
+from ._assessment import digest
+
+_STYLE_SITES = {
+    "routing_style": ("findings", "style_deviation", "inspect_source_and_intent"),
+    "route_lines": ("lines", "line_direction", "compare_heading_and_offset"),
+    "route_arcs": ("arcs", "arc_geometry", "check_radius_and_sweep"),
+    "route_bends": ("bends", "direction_change", "check_tangents"),
+    "route_exits": ("exits", "pad_exit", "inspect_escape_and_anchor"),
+    "route_steps": ("steps", "step_geometry", "compare_constraints"),
+}
 _SCREENS = {
     "jogs": ("centerline_step", "check_clearance_and_tuning"),
     "pad_entries": ("offset_or_oblique_entry", "inspect_land_crossing"),
@@ -215,7 +225,23 @@ def _section(name, data, limit, unmapped):
             )
         groups[family] = group
 
-    if name in _SCREENS:
+    if name == "routing_style":
+        coverage = dict(
+            data["coverage"],
+            style=data["options"]["style"],
+            revision=data["revision"],
+            options_sha256=data["options_sha256"],
+            by_kind=dict(Counter(r["kind"] for r in data["findings"])),
+        )
+        for family, (field, reason, follow_up) in _STYLE_SITES.items():
+            add(
+                family,
+                field,
+                reason,
+                follow_up,
+                unknown=data["unresolved"] if field == "findings" else (),
+            )
+    elif name in _SCREENS:
         coverage = dict(data["coverage"])
         add(name, "findings", *_SCREENS[name], unknown=data["unresolved"])
         if name == "track_coverage":
@@ -242,6 +268,7 @@ def _section(name, data, limit, unmapped):
             "acute_junctions",
             "acute_centerline_angle",
             "inspect_actual_copper",
+            unknown=data.get("unresolved", ()),
         )
         add("collinear", "collinear", "straight_centerline", "check_segment_boundaries")
         add("short", "short", "short_segment", "check_clearance_and_tuning")
@@ -300,14 +327,223 @@ def _section(name, data, limit, unmapped):
     return coverage, groups
 
 
-def summarize_review(report: dict, *, examples_per_check: int = 1) -> dict:
+_SITE_SOURCES = {
+    **dict.fromkeys(_STYLE_SITES, "authored"),
+    "acute_junctions": "centerline",
+    "jogs": "centerline",
+    "pad_entries": "centerline",
+    "pad_side_contacts": "stroke",
+    "pad_notches": "exposed",
+    "pad_notches_preview": "preview",
+    "copper_notches": "post_drill",
+    "track_coverage": "frozen_copper",
+}
+_CONTOURS = {"pad_notches", "pad_notches_preview", "copper_notches"}
+_ANGLES = _CONTOURS | {"acute_junctions"}
+_PAD_KEYS = ("pad", "ref", "pin", "local_id")
+
+
+def _named(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _site_key(family, row):
+    ids = row.get("primitive_ids")
+    if (
+        not _named(row.get("net"))
+        or (row.get("layer") or 0) <= 0
+        or row.get("xy") is None
+        or (row.get("region") is not None and not _named(row["region"]))
+        or not isinstance(ids, (tuple, list))
+        or not ids
+        or not all(map(_named, ids))
+        or len(set(ids)) != len(ids)
+    ):
+        return None
+    if family in _ANGLES:
+        angle = row.get("angle")
+        if type(angle) not in (int, float) or not 0 <= angle < 90:
+            return None
+    xy = tuple(row["xy"])
+    scope = (row["layer"], row["net"], row.get("region"), xy)
+    if family in _STYLE_SITES:
+        return (*scope, tuple(ids), row.get("pad"), row.get("local_id"))
+    if family == "acute_junctions":
+        return scope if len(ids) == 2 else None
+    if family == "copper_notches":
+        return scope if len(ids) >= 2 else None
+    if family == "track_coverage":
+        return (*scope, ids[0]) if len(ids) == 1 else None
+    if family == "jogs":
+        points = row.get("points")
+        if (
+            not isinstance(points, (tuple, list))
+            or len(points) < 4
+            or not all(
+                isinstance(p, (tuple, list))
+                and len(p) == 2
+                and all(type(x) in (int, float) for x in p)
+                for p in points
+            )
+        ):
+            return None
+        path = tuple(map(tuple, points))
+        return (*scope, tuple(ids), path) if path[1] == xy else None
+    pad = tuple(row.get(k) for k in _PAD_KEYS)
+    if any(v is not None and not isinstance(v, str) for v in pad):
+        return None
+    if not (
+        _named(row.get("pad"))
+        or (_named(row.get("ref")) and _named(row.get("pin")))
+        or (row.get("ref") == "" and _named(row.get("local_id")))
+    ):
+        return None
+    return (*scope, pad)
+
+
+def _site_index(report, family, group):
+    pointer = group["pointer"]
+    _, _, check, field = pointer.split("/")
+    section = report["checks"][check]
+    source = _SITE_SOURCES[family]
+    if check == "pad_notches":
+        source = field
+    elif check == "copper_notches":
+        source = section.get("source")
+        if source not in ("post_drill", "image"):
+            raise ValueError("Unknown copper contour source")
+    evidence = report["evidence"]
+    if section.get("evidence", evidence) != evidence or (
+        evidence == "plan"
+        and source in ("post_drill", "image", "frozen_copper", "exposed")
+    ):
+        raise ValueError("Conflicting review evidence")
+    by_site = defaultdict(list)
+    unresolved = []
+    for i, row in enumerate(section[field]):
+        if (
+            row.get("source", source) != source
+            or row.get("evidence", evidence) != evidence
+        ):
+            raise ValueError("Conflicting review row source")
+        key = _site_key(family, row)
+        if key is None:
+            unresolved.append(f"{pointer}/{i}")
+        else:
+            by_site[key].append((f"{pointer}/{i}", row))
+    if family in _ANGLES:
+        for rows in by_site.values():
+            rows.sort(key=lambda pair: pair[1]["angle"])
+    unresolved.extend(
+        f"/checks/{check}/unresolved/{i}" for i in range(group["unresolved"])
+    )
+    return source, by_site, unresolved
+
+
+def _site_example(family, source, rows, sha):
+    first = rows[0][1]
+    ids = list(dict.fromkeys(uid for _, row in rows for uid in row["primitive_ids"]))
+    result = {
+        "family": family,
+        "report_sha256": sha,
+        "source": source,
+        "layer": first["layer"],
+        "net": first["net"],
+        "xy": list(first["xy"]),
+        "rows": len(rows),
+        "primitive_ids": ids[:8],
+        "pointers": [ptr for ptr, _ in rows[:4]],
+        "omitted_pointers": max(0, len(rows) - 4),
+    }
+    if family in _STYLE_SITES:
+        for key in (
+            "kind",
+            "style",
+            "transverse_mm",
+            "deviation_deg",
+            "change_deg",
+            "radius_mm",
+            "advice",
+            "normal_deviation_deg",
+        ):
+            if key in first:
+                result[key] = first[key]
+    for key in ("region", *_PAD_KEYS):
+        if key in first:
+            result[key] = first[key]
+    if len(ids) > 8:
+        result["omitted_primitive_ids"] = len(ids) - 8
+    if family in _ANGLES:
+        angle = first["angle"]
+        result.update(min_angle_deg=angle, distance_to_right_angle_deg=90 - angle)
+        if len(rows) > 1:
+            result["angles_deg"] = [row["angle"] for _, row in rows[:4]]
+    return result
+
+
+def _sites(report, family, group, limit, sha):
+    source, by_site, unresolved = _site_index(report, family, group)
+    if family == "routing_style":
+        ordered = sorted(
+            by_site.values(),
+            key=lambda rows: -max(r.get("transverse_mm", 0) for _, r in rows),
+        )
+    elif family in _CONTOURS:
+        ordered = sorted(by_site.values(), key=lambda rows: rows[0][1]["angle"])
+    else:
+        ordered = sorted(by_site.values(), key=len, reverse=True)
+    examples = [_site_example(family, source, rows, sha) for rows in ordered[:limit]]
+    result = {
+        "family": family,
+        "source": source,
+        "reason": group["reason"],
+        "row_count": group["count"],
+        "site_count": len(ordered),
+        "unresolved": len(unresolved),
+        "omitted": len(ordered) - len(examples),
+        "examples": examples,
+    }
+    if unresolved:
+        shown = unresolved[: min(4, limit)]
+        result.update(
+            unresolved_pointers=shown, omitted_unresolved=len(unresolved) - len(shown)
+        )
+    return result
+
+
+def resolve_site(report: dict, site: dict) -> list[dict]:
+    """Verify a selected example and recover every source row, including omitted ones."""
+    try:
+        sha = digest(report)
+        if site["report_sha256"] != sha:
+            raise ValueError("Mismatched review digest")
+        family = site["family"]
+        group = summarize_review(report, examples_per_check=0)["groups"][family]
+        source, by_site, _ = _site_index(report, family, group)
+        for rows in by_site.values():
+            if rows[0][0] == site["pointers"][0]:
+                if digest(site) == digest(_site_example(family, source, rows, sha)):
+                    return [row for _, row in rows]
+                break
+    except _SHAPE_ERRORS as exc:
+        raise ValueError("Invalid or mismatched review site") from exc
+    raise ValueError("Mismatched review site")
+
+
+def summarize_review(
+    report: dict, *, examples_per_check: int = 1, sites: bool = False
+) -> dict:
     """Summarize a full PCB review, keeping JSON pointers into that exact report.
 
     Examples represent frequent layer, net and region groups. Counts do not
     rank risk. The source report owns the status and all policy decisions.
+    With sites=True, also group routing and copper findings by exact location,
+    path or covered trace. Each example belongs to this full report only.
     """
     if type(examples_per_check) is not int or examples_per_check < 0:
         raise ValueError("Expected a nonnegative integer example limit")
+    if type(sites) is not bool:
+        raise ValueError("Expected a boolean sites flag")
     if (
         not isinstance(report, dict)
         or not isinstance(report.get("checks"), dict)
@@ -349,4 +585,11 @@ def summarize_review(report: dict, *, examples_per_check: int = 1) -> dict:
         sampling="representative_by_frequency",
         units={"xy": "mm", "angle": "degrees"},
     )
+    if sites:
+        sha = result["report_sha256"] = digest(report)
+        result["sites"] = {
+            family: _sites(report, family, group, examples_per_check, sha)
+            for family, group in groups.items()
+            if family in _SITE_SOURCES
+        }
     return result

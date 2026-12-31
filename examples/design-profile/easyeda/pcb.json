@@ -28,6 +28,7 @@
     "smaller-area-if-outline-is-variable"
   ],
   "routingPreferences": {
+    "style": "orthogonal-45",
     "preferCenteredPadEntry": true,
     "avoidUnnecessaryBends": true,
     "avoidAcuteCopperCorners": true,

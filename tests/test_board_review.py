@@ -8,6 +8,7 @@ from runpy import run_path
 import pytest
 from coppertoys import EasyEDAPcb, Project, quality
 from coppertoys._cli import main
+from coppertoys._review_summary import resolve_site
 from coppertoys.copper import CopperBoard, Trace
 from coppertoys.design import Design, Pad
 from coppertoys.native import encode_documents
@@ -46,6 +47,35 @@ def test_review_read_only_and_scoped(orbit):
     (orbit.parent / "new-file").write_text("changed")
     with pytest.raises(ValueError, match="Stale"):
         review_project(p, checks=["silk"])
+
+
+@pytest.mark.parametrize("change", ["source", "atom"])
+def test_style_exception_requires_unchanged_saved_route(orbit, change):
+    project = Project.read(orbit)
+    style = review_project(project, checks=["routing"], routing_style="default")[
+        "checks"
+    ]["routing_style"]
+    line = style["lines"][0]
+    path = {k: line[k] for k in ("net", "layer", "primitive_ids")}
+    path.update(revision=style["revision"], reason="Controlled transition")
+    options = {"paths": [path]}
+    scoped = review_project(project, checks=["routing"], routing_style=options)
+    assert scoped["checks"]["routing_style"]["lines"][0]["style_source"] == "path"
+    atom = next(
+        a
+        for a in project.board().pcb.of("LINE")
+        if a.key[2] == line["primitive_ids"][0]
+    )
+    if change == "atom":
+        atom.body["endX"] += 9
+    else:
+        stream = project.streams[atom.path]
+        body = dict(atom.body, endX=atom.body["endX"] + 9)
+        stream.lines[atom.line - 1] = (
+            f"{json.dumps(atom.header)}||{json.dumps(body)}|\n".encode()
+        )
+    with pytest.raises(ValueError, match="Stale"):
+        review_project(project, checks=["routing"], routing_style=options)
 
 
 def test_expected_board_text_and_cli(orbit, tmp_path, capsys):
@@ -228,6 +258,21 @@ def test_review_includes_existing_connectivity_checks(orbit, capsys):
     assert "short" in sample["primitive_ids"]
     assert sample["location_unavailable"]
 
+    profile = orbit.parent.parent / "DESIGN.md"
+    profile.write_text("`@pcb.json`")
+    profile.with_name("pcb.json").write_text(
+        json.dumps(
+            {
+                "format": "easyeda.pcb-intent.v1",
+                "routingPreferences": {"style": "orthogonal-45"},
+            }
+        )
+    )
+    assert main(["pcb", "review", "--path", str(orbit), "--summary", "--sites"]) == 3
+    styled = json.loads(capsys.readouterr().out)
+    assert styled["status"] == "failed" and "shorts" in styled["failures"]
+    assert styled["sites"]["route_lines"]["row_count"] == 153
+
 
 @pytest.fixture
 def thermal_rules():
@@ -409,9 +454,15 @@ def test_review_only_preferences_need_no_routing_rules(orbit, tmp_path):
     assert "digest" not in brief and brief["evidence"] == "plan"
     assert brief["coverage"]["pad_notches"]["source"] == "preview"
     assert brief["groups"] == summarize_review(before)["groups"]
+    located = summarize_review(after, sites=True)
+    assert located["evidence"] == "plan" and "digest" not in located
+    assert located["advisory"] == after["advisory"]
+    assert "track_coverage" not in located["sites"]
     for key in ("jogs", "acute_junctions"):
         assert key in before["advisory"] and key not in after["advisory"]
         assert brief["groups"][key]["examples"] and key not in brief["advisory"]
+        site = located["sites"][key]["examples"][0]
+        assert site["source"] == "centerline" and resolve_site(after, site)
     with pytest.raises(ValueError, match="ordinarySignal"):
         check_intent(doc, orbit, {})
 
@@ -456,6 +507,19 @@ def test_review_summary_cli_matches_sdk_and_default(orbit, tmp_path, capsys):
         brief = json.loads(short)
         original = json.loads(full)
         assert err == "" and brief == summarize_review(original)
+        assert main([*args, *options, "--summary", "--sites"]) == status
+        located, err = capsys.readouterr()
+        located = json.loads(located)
+        assert err == "" and located == summarize_review(original, sites=True)
+        assert located == json.loads(json.dumps(summarize_review(report, sites=True)))
+        for family in located.pop("sites").values():
+            for site in family["examples"]:
+                assert site["report_sha256"] == located["report_sha256"]
+                rows = resolve_site(report, site)
+                assert len(rows) == site["rows"]
+                for index, ptr in enumerate(site["pointers"]):
+                    assert _resolve(report, ptr) == rows[index]
+        assert located.pop("report_sha256") and located == brief
         assert "checks" not in brief and brief["unmapped"] == []
         for key, value in original.items():
             if key != "checks":
@@ -479,6 +543,79 @@ def test_review_summary_cli_matches_sdk_and_default(orbit, tmp_path, capsys):
             assert brief["missing"] == ["copper", "power", "expectedLabels"]
             assert "connectivity" not in brief["coverage"]
     assert Project.read(orbit).files == p.files
+
+
+def test_sites_require_summary_before_reading_project_or_inputs(tmp_path, capsys):
+    path = str(tmp_path / "nonexistent")
+    assert main(["pcb", "review", "--sites", "--path", path, "--check", path]) == 1
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["message"] == "--sites requires --summary"
+
+
+def test_exact_junctions_and_bounded_attribution():
+    base = {"layer": 1, "net": "N", "xy": [1, 2], "region": "east", "angle": 89.99999}
+    shared = [dict(base, primitive_ids=["a", str(i)]) for i in range(10)]
+    shared.append(dict(shared[0]))
+    rows = shared + [
+        dict(shared[0], layer=2),
+        dict(shared[0], xy=[1, 2.00000001]),
+        dict(shared[0], net="P"),
+        dict(shared[0], region="west"),
+        dict(shared[0], primitive_ids=["a", "a"]),
+        dict(shared[0], primitive_ids=["", "c"]),
+        dict(shared[0], net=""),
+        dict(base),
+    ]
+    routing = quality.routing_profile([], shorter_than=0)
+    routing["acute_junctions"] = rows
+    report = _supplied("routing", routing=routing)
+    report.update(status="failed", failures=["shorts"], missing=["power"])
+    before = json.dumps(report)
+    for limit in (0, 1, 3, 100):
+        summary = summarize_review(report, sites=True, examples_per_check=limit)
+        assert summary["status"] == "failed" and summary["failures"] == ["shorts"]
+        assert summary["advisory"] == ["routing"] and summary["missing"] == ["power"]
+        family = summary["sites"]["acute_junctions"]
+        assert family["row_count"] == 19 and family["site_count"] == 5
+        assert family["unresolved"] == 4
+        pointers = family["unresolved_pointers"]
+        assert len(pointers) + family["omitted_unresolved"] == 4
+        assert [_resolve(report, p) for p in pointers] == rows[15 : 15 + min(4, limit)]
+        assert len(family["examples"]) == min(limit, 5) == 5 - family["omitted"]
+        if limit:
+            hit = family["examples"][0]
+            assert hit["rows"] == 11 and hit["region"] == "east"
+            assert len(hit["pointers"]) == 4 and hit["omitted_pointers"] == 7
+            assert len(hit["primitive_ids"]) == 8 and hit["omitted_primitive_ids"] == 3
+            assert hit["min_angle_deg"] == base["angle"]
+            assert hit["distance_to_right_angle_deg"] == 90 - base["angle"]
+            assert resolve_site(report, hit) == shared
+    assert json.dumps(report) == before
+    for changed in (
+        dict(hit, layer=True),
+        dict(hit, xy=[1, 2.00000001]),
+        dict(hit, primitive_ids=["a"]),
+        dict(hit, region="west"),
+        dict(hit, source="post_drill"),
+        dict(hit, pointers=hit["pointers"][:-1]),
+        dict(hit, pointers=["/checks/routing/acute_junctions/11"]),
+        dict(hit, pointers=[]),
+        None,
+    ):
+        with pytest.raises(ValueError):
+            resolve_site(report, changed)
+    rows[9]["angle"] = 20
+    with pytest.raises(ValueError):
+        resolve_site(report, hit)
+    changed = summarize_review(report, sites=True)["sites"]["acute_junctions"]
+    (earliest,) = changed["examples"]
+    assert earliest["min_angle_deg"] == 20
+    assert earliest["angles_deg"] == [20, *[base["angle"]] * 3]
+    assert _resolve(report, earliest["pointers"][0]) == rows[9]
+    with pytest.raises(ValueError):
+        resolve_site(dict(report, policy={"changed": True}), earliest)
+    with pytest.raises(ValueError):
+        summarize_review(report, sites=1)
 
 
 def test_summary_rejects_stale_and_ambiguous_input(orbit, tmp_path, capsys):

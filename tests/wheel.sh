@@ -34,4 +34,10 @@ uv pip freeze --python "$python" > "$run/none.txt"
 for command in native-index native-display native-pair-holes native-check native-films; do
     "$envdir/bin/coppertoys" "$command" --help >/dev/null
 done
+"$envdir/bin/coppertoys" pcb review --help | grep -F -- '--sites' >/dev/null
+status=0
+"$envdir/bin/coppertoys" pcb review --path "$run/absent.eprj3" --sites \
+    > "$run/invalid-sites.json" || status=$?
+test "$status" = 1
+"$python" -IB -c 'import json,sys; assert json.load(sys.stdin)["error"]["message"] == "--sites requires --summary"' < "$run/invalid-sites.json"
 "$python" -I -m pytest -c /dev/null -p no:cacheprovider -q -rs tests

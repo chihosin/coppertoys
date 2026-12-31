@@ -408,7 +408,14 @@ class EasyEDAPcb(BoardMetadata, DesignDocument):
         return export_model(self, kind, models=models, variant=variant, options=options)
 
     def review(
-        self, *, evidence=None, checks=None, profile=None, labels=None, plan=False
+        self,
+        *,
+        evidence=None,
+        checks=None,
+        profile=None,
+        labels=None,
+        plan=False,
+        routing_style=None,
     ) -> dict:
         """Inspect routing, copper, power and silk. Pending geometry uses plan=True."""
         from .review import _pending, review_project
@@ -422,7 +429,12 @@ class EasyEDAPcb(BoardMetadata, DesignDocument):
                     "Use plan=True without native evidence for pending geometry"
                 )
             return _pending(
-                self._geometry, self.design.project.source, checks, profile, labels
+                self._geometry,
+                self.design.project.source,
+                checks,
+                profile,
+                labels,
+                routing_style,
             )
         return review_project(
             self.design.project.source,
@@ -432,6 +444,7 @@ class EasyEDAPcb(BoardMetadata, DesignDocument):
             profile=profile,
             labels=labels,
             plan=plan,
+            routing_style=routing_style,
         )
 
     def preview(self):

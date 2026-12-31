@@ -443,6 +443,7 @@ def test_teardrop_can_share_an_edge_but_not_only_a_point():
 def test_polygon_land_is_already_in_footprint_coordinates(tmp_path, side, angle):
     from coppertoys import EasyEDAPcb
     from coppertoys.fab import FabView
+    from coppertoys.review import review_plan
     from shapely import Polygon
 
     files = fixture(tmp_path / "custom", side=side)
@@ -482,6 +483,13 @@ def test_polygon_land_is_already_in_footprint_coordinates(tmp_path, side, angle)
         x for layer in view.layers.values() for x in layer if x.kind == "pad_land"
     ]
     assert bounds(item.paths) == pytest.approx(shape.bounds)
+
+    start = d.pad("J1", "1").center
+    d.trace("N", side, 0.15, [start, (start[0] + (1 if side == 1 else -1), start[1])])
+    report = review_plan(d, checks=["routing"], routing_style="default")
+    (exit_row,) = report["checks"]["routing_style"]["exits"]
+    assert exit_row["xy"] == pytest.approx((760 * 0.0254, 320 * 0.0254))
+    assert exit_row["heading_deg"] == pytest.approx(0 if side == 1 else 180)
 
 
 def test_solid_fill_null_placeholder_in_native_readback():
