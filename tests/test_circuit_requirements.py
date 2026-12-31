@@ -597,3 +597,104 @@ def test_rule_lookup_scope_cannot_mask_conflicting_path_limits(tmp_path):
         "path",
         "lower",
     }
+
+
+@pytest.mark.parametrize(
+    "mode, ref_status, length, area_gap",
+    [
+        ("solid", "covered", 0, False),
+        ("split", "gap", 0.508, True),
+        ("absent", "no_reference_metal", 2.54, True),
+        ("edge", "gap", 0, True),
+    ],
+)
+def test_reference_geometry_is_json_safe(tmp_path, mode, ref_status, length, area_gap):
+    fills = {
+        "solid": [plane("one", -10, 110)],
+        "split": [plane("one", -10, 40), plane("two", 60, 110)],
+        "absent": [],
+        "edge": [
+            line(
+                "FILL",
+                "one",
+                netName="N",
+                layerId=2,
+                fillStyle="SOLID",
+                path=[-10, -130, "L", 110, -130, 110, 1, -10, 1, -10, -130],
+            )
+        ],
+    }
+    manifest = circuit(tmp_path / "sample", stack(), *fills[mode])
+    report = measure(
+        manifest,
+        [
+            request(
+                "reference",
+                limit={"metric": "unreferenced_mm", "maximum": 0},
+                settings={"reference": "N"},
+            )
+        ],
+    )
+    row = report["evaluated"][0]
+    reference = row["reference"]["1"]
+    assert row["value"] == pytest.approx(length)
+    assert reference["status"] == ref_status
+    assert (reference["missing_area"] > 0) is area_gap
+    assert (reference["missing"]["bounds"] is None) is (not area_gap)
+
+
+@pytest.mark.parametrize("make", [request, pair])
+def test_area_and_centerline_requirements_are_independent(tmp_path, make):
+    manifest = circuit(
+        tmp_path / "test",
+        stack(),
+        line(
+            "FILL",
+            "one",
+            netName="N" if make is request else "GND",
+            layerId=2,
+            fillStyle="SOLID",
+            path=[-10, -130, "L", 110, -130, 110, 1, -10, 1, -10, -130],
+        ),
+    )
+    rows = [
+        make(
+            metric,
+            limit={"metric": metric, "maximum": 0},
+            settings={"reference": "N" if make is request else "GND"},
+        )
+        for metric in ("unreferenced_mm", "unreferenced_mm2")
+    ]
+    first = measure(manifest, rows)
+    assert first["evaluated"] == measure(manifest, rows[::-1])["evaluated"]
+    length, area = first["evaluated"]
+    assert length["status"] == "measured" and length["value"] == 0
+    assert area["status"] == "failed" and area["units"] == "mm2"
+    assert area["value"] == pytest.approx(0.099968376, abs=1e-7)
+    assert area["reference"]["1"]["gaps"][0]["trace_ids"] == ["track-P"]
+    assert area["largest_gap_mm2"] == area["value"]
+
+
+@pytest.mark.parametrize("cross_y", [0, -90])
+def test_bypass_rejects_shorted_supply_or_return(tmp_path, cross_y):
+    path = circuit(
+        tmp_path / "b",
+        stack(),
+        plane("plane", -10, 160),
+        via("far", 100, -120),
+        track("exit", "N", 100, -40, 100, -120),
+        track("short", "X", 50, cross_y - 10, 130, cross_y + 10),
+    )
+    report = measure(
+        path,
+        [
+            bypass(
+                "ret",
+                limit={"metric": "return_length_mm", "maximum": 3},
+                settings={"return_layer": 2},
+            ),
+        ],
+    )
+    assert report["status"] == "incomplete"
+    assert report["evaluated"][0]["value"] is None
+    assert "short" in report["unresolved"][0]["reason"].lower()

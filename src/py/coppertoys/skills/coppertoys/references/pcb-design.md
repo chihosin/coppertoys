@@ -47,11 +47,13 @@ Replace every example value with a project decision. Use `preferred` for advisor
 
 | Kind | Roles | Measurements |
 | --- | --- | --- |
-| `path` | `start`, `end` | `length_mm`, `min_width_mm`, `unreferenced_mm` |
+| `path` | `start`, `end` | `length_mm`, `min_width_mm`, `unreferenced_mm`, `unreferenced_mm2` |
 | `bypass` | `load`, `supply`, `return` | `supply_length_mm`, `return_length_mm` to the first connected exit via, excluding its barrel |
-| `differential` | `positive_start`, `positive_end`, `negative_start`, `negative_end` | `skew_mm`, `unreferenced_mm`, `parallel_fraction` |
+| `differential` | `positive_start`, `positive_end`, `negative_start`, `negative_end` | `skew_mm`, `unreferenced_mm`, `unreferenced_mm2`, `parallel_fraction` |
 
-Check pair polarity against the PCB. If the PCB declares neither net as paired, require both profile nets to be differential and supply the pairing explicitly. For `parallel_fraction`, supply a minimum fraction and `width_mm`, `gap_mm` and `band_mm` in `settings`. For `unreferenced_mm`, name the `reference` net and map signal to reference layer IDs in `reference_layers` for a multilayer board.
+Check pair polarity against the PCB. If the PCB declares neither net as paired, require both profile nets to be differential and supply the pairing explicitly. For `parallel_fraction`, supply a minimum fraction and `width_mm`, `gap_mm` and `band_mm` in `settings`. For either coverage metric, name the `reference` net and map signal to reference layer IDs in `reference_layers` for a multilayer board.
+
+Use `unreferenced_mm` for missing centerline length and `unreferenced_mm2` for uncovered trace area. A narrow gap along an edge can change only the area. Inspect `largest_gap_mm2` on the area measurement. Use separate limits when both matter.
 
 Inspect `evaluated`, `failed`, `advisory` and `unresolved` together. A caller's `via_length_mm` can guide the path search. Only a dimensioned stack verifies barrel depth. Resolve branches and parallel routes before claiming a unique path. Keep missing return evidence open even when supply length meets its limit. No trace measurement proves impedance, current capacity or EMI performance.
 

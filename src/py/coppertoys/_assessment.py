@@ -92,7 +92,7 @@ def _describe(value):
     if hasattr(value, "wkb"):
         return {
             "geometry": value.geom_type,
-            "bounds": value.bounds,
+            "bounds": None if value.is_empty else value.bounds,
             "sha256": hashlib.sha256(value.wkb).hexdigest(),
         }
     if isinstance(value, dict):

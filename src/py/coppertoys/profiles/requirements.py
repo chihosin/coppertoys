@@ -22,10 +22,11 @@ _ROLES = {
         "negative_end",
     ),
 }
+_COVERAGE = {"unreferenced_mm", "unreferenced_mm2"}
 _METRICS = {
-    "path": {"length_mm", "min_width_mm", "unreferenced_mm"},
+    "path": {"length_mm", "min_width_mm", *_COVERAGE},
     "bypass": {"supply_length_mm", "return_length_mm"},
-    "differential": {"skew_mm", "parallel_fraction", "unreferenced_mm"},
+    "differential": {"skew_mm", "parallel_fraction", *_COVERAGE},
 }
 
 
@@ -235,7 +236,7 @@ def resolve_requirements(manifest, requests, *, profile=None, variant=None, boar
         if metric not in _METRICS.get(kind, ()):
             errors.append(f"unsupported metric {metric}")
         else:
-            row["units"] = "mm" if metric.endswith("_mm") else "fraction"
+            row["units"] = metric.rsplit("_", 1)[1]
         if set(roles) != row["roles"].keys():
             errors.append(f"expected roles {roles}")
         for role, selector in row["roles"].items():

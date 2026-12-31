@@ -15,7 +15,7 @@ from .geometry import reference_details
 from .measurements import matched_lengths, path_details
 from .native import read_check, verified
 from .profiles.document import load_profile
-from .profiles.requirements import _ROLES, _verify_binding
+from .profiles.requirements import _COVERAGE, _ROLES, _verify_binding
 
 
 def _physical_board(project, identity, proof):
@@ -127,7 +127,10 @@ def _off_path(conn, path, endpoints):
             lands[layer].append(p.land(layer))
     path_vias = {step["primitive_id"] for step in path["via_steps"]}
     connected = set()
-    for i in conn.by_group[groups.pop()]:
+    group = groups.pop()
+    if conn.shorted(group):
+        raise ValueError("Short on connected copper")
+    for i in conn.by_group[group]:
         _, _, _, uid, kind = conn.items[i]
         if kind == "track":
             connected.add(uid)
@@ -202,7 +205,7 @@ def _actual(conn, request, result, paths, returned):
         )
         result["geometry"] = geometry
         return geometry["fraction"]
-    if metric == "unreferenced_mm" and traces:
+    if metric in _COVERAGE and traces:
         layers = settings.get("reference_layers")
         coverage = reference_details(
             conn.board,
@@ -213,6 +216,12 @@ def _actual(conn, request, result, paths, returned):
             else {int(k): v for k, v in layers.items()},
         )
         result["reference"] = _describe(coverage)
+        if metric == "unreferenced_mm2":
+            result["largest_gap_mm2"] = max(
+                (gap["area"] for layer in coverage.values() for gap in layer["gaps"]),
+                default=0.0,
+            )
+            return sum(r["missing_area"] for r in coverage.values())
         return sum(r["missing_length"] for r in coverage.values())
     raise ValueError("no explicit traces for requested metric")
 
