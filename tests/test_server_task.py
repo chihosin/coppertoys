@@ -512,3 +512,24 @@ def test_task_will_not_destroy_a_shared_render(bridge):
             dict(bridge.rows[0], sessionId="20", origin="user", headless=False)
         )
     assert not bridge.closes and not bridge.stops
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_failed_bridge_open_cannot_claim_late_session(bridge, monkeypatch, shared):
+    bridge.shared = shared
+
+    def run(args, **kwargs):
+        result = bridge.run(args, **kwargs)
+        if args[1:3] == ["open", "--path"]:
+            raise EasyEDAError("BRIDGE_NOT_READY", "command space missing")
+        return result
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(EasyEDAError) as caught, bridge.client.task() as task:
+        task.open_project(bridge.project)
+    assert caught.value.code == "BRIDGE_NOT_READY"
+    assert caught.value.desktop_context["stage"] == "open"
+    assert not caught.value.desktop_context["session_acquired"]
+    assert sum(cmd[:2] == ["open", "--path"] for cmd in bridge.calls) == 1
+    assert bridge.rows[0]["status"] == "alive"
+    assert not bridge.closes and not bridge.stops
