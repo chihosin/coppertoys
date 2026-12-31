@@ -113,6 +113,10 @@ For assembly plans pass --variant factory.json alongside --dnp and --mechanical.
 
 With a complete plan, inspection treats numbered single-layer pads on declared DNP and mechanical parts as intentional omissions. For example, use `--variant factory.json --dnp R2 --mechanical TP1`. Each side's `stencil.omitted` lists these targets. Paste on them appears in `unexpected` and fails inspection. Missing apertures on fitted pads and shared windows still fail. Without a plan, all targets require paste.
 
+To locate paste over via drills, add `paste_drills=True` to `delivery.review` with the same check, films, variant, DNP and mechanical selections. Read `result["layers"][side]["paste_drills"]` for each outer face. Compare `affected` with `checked` and `eligible`. Check `unresolved` and `uncertain_windows` even when a drill already overlaps a different window. Count each affected drill once per face. Resolve conflicting Gerber transforms before interpreting either side. Missing or misaligned paste leaves the count unknown. Keep the separate `stencil` discrepancies.
+
+Use `advisory` to locate positive overlaps by saved via ID, Excellon operation and axis endpoints in board mm, Y down. Each via counts once per face. Check `unassigned` for hits outside numbered lands and `excluded` for other holes. In `lands`, repeated pad numbers use a `#local_id` suffix. Compare `covered_mm2` with `area_mm2` and inspect the window IDs. Confirm hole treatment with the assembler even when the mask covers the via or the overlap count is zero. Geometry alone cannot approve or rule out the process.
+
 On strict artwork failure, check side and type in film_conflicts. silk_mask_hits gives bounds, xy in board mm and area_mm2 for each overlap with an opening. Fix conflicts even with zero native DRC findings and recheck using a fresh project and artwork. Also inspect copper point_contacts.
 
 ## Inspect final geometry

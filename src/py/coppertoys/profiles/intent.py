@@ -326,7 +326,8 @@ def check_intent(path, manifest, facts, *, explain=False):
 
     Route and context indices refer to the submitted candidate and the returned rules.
     Pair widths refer to the named declared pair in that context, independent of the submitted peer.
-    Verification flags are assertions supplied by the caller.
+    Verification flags and silkscreen.bottomMirrored are caller assertions.
+    Use inspect_legend for physical evidence before claiming mounted-side reading.
     """
     profile = load_profile(path)
     project = Project.read(manifest)
@@ -419,13 +420,13 @@ def check_intent(path, manifest, facts, *, explain=False):
                     (missing if key not in actual else preferences).append(
                         "silkscreen " + key
                     )
-            if (
-                silk.get("readingSide") == "mounted-side"
-                and actual.get("bottomMirrored") is not True
-            ):
-                (missing if "bottomMirrored" not in actual else failures).append(
-                    "bottom mirroring"
-                )
+            if silk.get("readingSide") == "mounted-side":
+                assertion = actual.get("bottomMirrored")
+                comparison.assertion("silkscreen.bottomMirrored", assertion)
+                if assertion is not True:
+                    (missing if "bottomMirrored" not in actual else failures).append(
+                        "bottom mirroring"
+                    )
         contexts = []
         if "layerRolesTopToBottom" in policy:
             if "layerRolesTopToBottom" not in item:

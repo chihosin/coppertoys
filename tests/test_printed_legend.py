@@ -31,7 +31,7 @@ def string(key="label", **changes):
     return {"type": "STRING", "id": key}, {**row, **changes}
 
 
-def bundle(tmp_path, rows, *, top=None, bottom=None, native_rows=None):
+def bundle(tmp_path, rows, *, top=None, bottom=None, native_rows=None, version=None):
     root = tmp_path / "job"
     (root / "pcb").mkdir(parents=True)
     manifest = root / "demo.eprj3"
@@ -53,6 +53,7 @@ def bundle(tmp_path, rows, *, top=None, bottom=None, native_rows=None):
             "summary": {"status": "passed"},
             "report": {
                 **target,
+                **({"version": version} if version else {}),
                 "source": native.encode_documents(
                     docs if native_rows is None else {"p": [head, *native_rows]}
                 ),
@@ -89,11 +90,11 @@ def bundle(tmp_path, rows, *, top=None, bottom=None, native_rows=None):
     return manifest, check, films
 
 
-def region(points, *, x=500, y=500, sign=-1, dx=300, dy=500, rotated=False):
+def region(points, *, x=500, y=500, sign=-1, dx=300, dy=500, turns=0):
     def plot(point):
         u, v = point
         a, b = u - dx, v - dy
-        if rotated:
+        for _ in range(turns):
             a, b = -b, a
         return (
             f"X{round(2540 * x + 254 * sign * a):09d}Y{round(2540 * y + 254 * b):09d}"
@@ -124,8 +125,8 @@ def test_physical_faces_at_all_saved_anchors(
     inputs = bundle(
         tmp_path,
         rows,
-        top=asymmetric(sign=1, dx=dx, dy=dy, rotated=True),
-        bottom=asymmetric(dx=dx, dy=dy, rotated=True),
+        top=asymmetric(sign=1, dx=dx, dy=dy, turns=1),
+        bottom=asymmetric(dx=dx, dy=dy, turns=1),
     )
     result = inspect_legend(
         *inputs,
@@ -505,3 +506,293 @@ def test_strict_printed_geometry_rejects_stale_native_angle(tmp_path, face):
             silk_font=face,
             minimum_silk_iou=0.99,
         )
+
+
+def _controls(result):
+    return [r for r in result["evaluated"] if r["check"] == "reading_control"]
+
+
+@pytest.mark.parametrize("turns", range(4))
+@pytest.mark.parametrize("reverse", [True, False])
+def test_unscaled_pair_reports_only_relative_ink(tmp_path, turns, reverse):
+    options = {"fontFamily": "default", "angle": 90 * turns, "strokeWidth": 5}
+    rows = [
+        string("front", layerId=3, mirror=False, **options),
+        string("back", mirror=True, x=1000, **options),
+    ]
+    inputs = bundle(
+        tmp_path,
+        rows,
+        top=asymmetric(sign=1, turns=turns),
+        bottom=asymmetric(x=1000, sign=1 if reverse else -1, turns=turns),
+    )
+    base = inspect_legend(*inputs)
+    assert not _controls(base)
+    assert "reading_controls_sha256" not in base["evidence"]
+    result = inspect_legend(*inputs, reading_controls={"back": "front"})
+    assert result["inventory"] == base["inventory"]
+    assert result["status"] == "incomplete"
+    (row,) = _controls(result)
+    assert row in result["advisory"]
+    assert row["objects"] == ["back", "front"]
+    assert row["raw_mirror"] is True and row["reference_raw_mirror"] is False
+    assert row["direction"] == "unverified"
+    assert row["member"] == "Gerber_BottomSilkscreenLayer.GBO"
+    assert row["reference_member"] == "Gerber_TopSilkscreenLayer.GTO"
+    assert row["bounds"] == pytest.approx((22.86, -15.24, 27.94, -10.16))
+    assert row["reference_bounds"] == pytest.approx((10.16, -15.24, 15.24, -10.16))
+    assert row["relation"] == (
+        "opposite_reads_closer" if reverse else "physical_reads_closer"
+    )
+    assert row["opposite_iou" if reverse else "physical_iou"] == pytest.approx(1)
+    assert row["physical_iou" if reverse else "opposite_iou"] < 0.5
+
+
+@pytest.mark.parametrize("version", ["4.1.148", "4.1.149", None])
+@pytest.mark.parametrize("angle", [90, 180, 270, 45])
+def test_unpaired_pin_names_keep_raw_flags_separate(tmp_path, version, angle):
+    options = {"fontFamily": "default", "strokeWidth": 5}
+    omitted = string("unknown", x=1500, **options)
+    del omitted[1]["mirror"]
+    rows = [
+        string("a", text="TX", **options),
+        string("b", text="RX", x=1000, **options),
+        omitted,
+        string("c", text="CS", x=2000, mirror=False, **options),
+        string("d", text="3V3", layerId=3, **options),
+        string("e", text="G", angle=angle, x=2500, **options),
+        string("f", text="G", x=3000),
+    ]
+    inputs = bundle(tmp_path, rows, version=version)
+    result = inspect_legend(*inputs, reading_controls={})
+    groups = {
+        tuple(r["objects"]): r
+        for r in result["evaluated"]
+        if r["check"] == "reading_group"
+    }
+    assert set(groups) == {("a", "b"), ("unknown",), ("c",), ("d",), ("e",), ("f",)}
+    assert groups[("unknown",)]["raw_mirror"] is None
+    assert groups[("c",)]["raw_mirror"] is False
+    assert groups[("d",)]["side"] == "top"
+    assert groups[("e",)]["angle"] == angle
+    group = groups[("a", "b")]
+    assert group["font_family"] == "default" and group["raw_mirror"] is True
+    assert group["member"] == "Gerber_BottomSilkscreenLayer.GBO"
+    assert group["crops"]["a"] != group["crops"]["b"]
+    assert all(r["direction"] == "unverified" for r in groups.values())
+    expected = {("a", "b")} if version == "4.1.148" else set()
+    if expected and angle != 45:
+        expected.add(("e",))
+    assert {
+        k for k, r in groups.items() if r["risk"] == "observed_reversal"
+    } == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"text": "FF"},
+        {"fontSize": 99},
+        {"fontFamily": "Substitute"},
+        {"angle": 90},
+        {"origin": "LEFT_MIDDLE"},
+        {"strokeWidth": 1},
+        {"italic": True},
+        {"reverse": True},
+        {"expansion": 1},
+    ],
+)
+def test_pair_requires_matching_saved_geometry(tmp_path, face, change):
+    inputs = bundle(
+        tmp_path,
+        [string("front", layerId=3), string(**change)],
+        top=asymmetric(sign=1),
+        bottom=asymmetric(),
+    )
+    result = inspect_legend(
+        *inputs,
+        silk_font=face,
+        minimum_silk_iou=0.99,
+        reading_controls={"label": "front"},
+    )
+    (row,) = _controls(result)
+    assert row in result["unresolved"]
+    assert "relation" not in row
+
+
+@pytest.mark.parametrize("text", ["O", "Z"])
+def test_symmetry_and_missing_static_glyph_cannot_prove_a_pair(tmp_path, face, text):
+    rows = [string("front", layerId=3, text=text), string(text=text)]
+    inputs = bundle(tmp_path, rows, top=symmetric(sign=1), bottom=symmetric())
+    result = inspect_legend(
+        *inputs,
+        silk_font=face,
+        minimum_silk_iou=0.99,
+        reading_controls={"label": "front"},
+    )
+    (row,) = _controls(result)
+    assert row in result["unresolved"]
+    assert row["direction"] == "unverified"
+    assert ("Symmetric" if text == "O" else "Missing glyph") in row["reason"]
+
+
+@pytest.mark.parametrize(
+    "case", ["symmetric", "touch", "clip", "missing", "empty", "away"]
+)
+def test_pair_rejects_ambiguous_or_absent_ink(tmp_path, case):
+    options = {"fontFamily": "default", "strokeWidth": 5}
+    rows = [string("front", layerId=3, **options), string(**options)]
+    top, bottom = asymmetric(sign=1), asymmetric()
+    if case == "symmetric":
+        top, bottom = symmetric(sign=1), symmetric()
+    elif case == "touch":
+        bottom += region([(100, 100), (100, 200), (1600, 200), (1600, 100)])
+    elif case == "clip":
+        bottom = region([(50, 100), (50, 800), (150, 800), (150, 100)])
+    elif case == "away":
+        bottom = asymmetric(x=1200)
+    else:
+        bottom = None if case == "missing" else ""
+    inputs = bundle(tmp_path, rows, top=top, bottom=bottom)
+    result = inspect_legend(*inputs, reading_controls={"label": "front"})
+    (row,) = _controls(result)
+    assert row in result["unresolved"]
+    assert row["direction"] == "unverified" and "relation" not in row
+
+
+def test_pair_refuses_stale_or_invalid_ids(tmp_path):
+    rows = [string("front", layerId=3), string()]
+    inputs = bundle(tmp_path / "valid", rows)
+    for invalid in ([], {"label": None}, {"front": "label"}, {"label": "absent"}):
+        with pytest.raises(ValueError):
+            inspect_legend(*inputs, reading_controls=invalid)
+    inputs = bundle(
+        tmp_path / "stale",
+        rows,
+        native_rows=[rows[0], string(mirror=False)],
+    )
+    with pytest.raises(ValueError, match="Stale board text"):
+        inspect_legend(*inputs, reading_controls={"label": "front"})
+
+
+def test_fifty_pairs_share_absolute_ink_and_preserve_failures(
+    tmp_path, face, monkeypatch
+):
+    from coppertoys import _legend
+
+    rows, controls, top, bottom = [], {}, [], []
+    for i in range(50):
+        x = 500 + i * 300
+        rows.extend(
+            [string(f"t{i}", x=x, layerId=3, mirror=False), string(f"b{i}", x=x)]
+        )
+        controls[f"b{i}"] = f"t{i}"
+        top.append(asymmetric(sign=1, x=x))
+        bottom.append(asymmetric(sign=1 if i == 0 else -1, x=x))
+    inputs = bundle(tmp_path, rows, top="".join(top), bottom="".join(bottom))
+    options = {
+        "labels": [_LABEL, {"layer": 3, "text": "F"}] * 50,
+        "silk_font": face,
+        "minimum_silk_iou": 0.99,
+    }
+    decodes = []
+    read = _legend._ink
+
+    def counted(archive, layer):
+        decodes.append(layer)
+        return read(archive, layer)
+
+    monkeypatch.setattr(_legend, "_ink", counted)
+    base = inspect_legend(*inputs, **options)
+    assert sorted(decodes) == [3, 4]
+    decodes.clear()
+    result = inspect_legend(*inputs, **options, reading_controls=controls)
+    assert sorted(decodes) == [3, 4]
+    assert result["status"] == base["status"] == "failed"
+    assert result["failed"] == base["failed"]
+    assert result["inventory"] == base["inventory"]
+    assert [r for r in result["evaluated"] if r["check"] != "reading_control"] == base[
+        "evaluated"
+    ]
+    assert any(r.get("direction") == "likely_reflected" for r in result["failed"])
+    paired = _controls(result)
+    assert len(paired) == 50
+    assert all(r["status"] == "review" for r in paired)
+    assert [
+        r["objects"][0] for r in paired if r["relation"] == "opposite_reads_closer"
+    ] == ["b0"]
+
+
+def test_relative_control_without_font_still_rejects_swapped_film(tmp_path):
+    from coppertoys import EasyEDAError
+
+    options = {"fontFamily": "default", "strokeWidth": 5}
+    inputs = bundle(
+        tmp_path,
+        [string("front", layerId=3, **options), string(**options)],
+        top=asymmetric(sign=1),
+        bottom="%TF.FileFunction,Legend,Top*%\n" + asymmetric(),
+    )
+    with pytest.raises(EasyEDAError, match="conflicting"):
+        inspect_legend(*inputs, reading_controls={"label": "front"})
+
+
+@pytest.mark.parametrize("also_selected", [False, True])
+def test_one_print_cannot_supply_two_labels(tmp_path, also_selected):
+    options = {"fontFamily": "default", "strokeWidth": 5}
+    rows = [
+        string("front", layerId=3, **options),
+        string("back", **options),
+        string("neighbor_top", x=565, layerId=3, **options),
+        string("neighbor_bottom", x=435, **options),
+    ]
+    inputs = bundle(
+        tmp_path, rows, top=asymmetric(x=565, sign=1), bottom=asymmetric(x=435)
+    )
+    controls = {"back": "front"}
+    if also_selected:
+        controls["neighbor_bottom"] = "neighbor_top"
+    pairs = _controls(inspect_legend(*inputs, reading_controls=controls))
+    assert len(pairs) == len(controls)
+    assert all(r["status"] == "unresolved" and "relation" not in r for r in pairs)
+
+
+@pytest.mark.parametrize(
+    "neighbor, status",
+    [
+        ({"layerId": 3, "origin": "LEFT_TOP", "x": 480}, "unresolved"),
+        ({"layerId": 4, "angle": 45, "x": 520}, "unresolved"),
+        ({"layerId": 3, "x": 660}, "review"),
+    ],
+)
+def test_only_ink_shared_with_another_window_or_anchor_blocks_the_pair(
+    tmp_path, neighbor, status
+):
+    options = {"fontFamily": "default", "strokeWidth": 5}
+    rows = [
+        string("front", layerId=3, **options),
+        string("back", **options),
+        string("neighbor", **neighbor),
+    ]
+    inputs = bundle(tmp_path, rows, top=asymmetric(sign=1), bottom=asymmetric())
+    (pair,) = _controls(inspect_legend(*inputs, reading_controls={"back": "front"}))
+    assert pair["status"] == status
+
+
+def test_relative_pair_with_reflection_metadata(tmp_path, face):
+    from coppertoys import EasyEDAError
+
+    reflected = "G04 Scale: 100 percent, Rotated: No, Reflected: Yes*\n"
+    rows = [string("front", layerId=3, mirror=False), string("back", x=1000)]
+    for side in ("top", "bottom"):
+        images = {"top": asymmetric(sign=1), "bottom": asymmetric(x=1000)}
+        images[side] = reflected + images[side]
+        args = bundle(tmp_path / side, rows, **images)
+        with pytest.raises(EasyEDAError, match="transform"):
+            inspect_legend(
+                *args,
+                reading_controls={"back": "front"},
+                silk_font=face,
+                minimum_silk_iou=0.99,
+                labels=[{"layer": 3, "text": "F"}, {"layer": 4, "text": "F"}],
+            )

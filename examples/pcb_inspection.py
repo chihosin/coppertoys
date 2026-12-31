@@ -5,7 +5,7 @@ import itertools
 import json
 from pathlib import Path
 
-from coppertoys import inspection, profiles, quality
+from coppertoys import Project, delivery, inspection, native, profiles, quality
 from coppertoys.copper import CopperBoard, Trace, Via
 from coppertoys.design import Pad
 from coppertoys.dfm import inspect_layers
@@ -86,6 +86,37 @@ def synthetic():
         "bypass": paths["evaluated"],
         "vias": quality.route_inventory(board)["vias"],
     }
+
+
+def inspect_prints(
+    manifest, check, films, variant, labels, pairs, *, mechanical=None, **lettering
+):
+    """Compare selected bottom and top STRING IDs and inspect both stencil faces."""
+    source = manifest, check, films
+    legend = inspection.inspect_legend(
+        *source, labels=labels, reading_controls=pairs, **lettering
+    )
+    parts = variant["parts"]
+    dnp = [ref for ref, part in parts.items() if part["fit"] == "dnp"]
+    if mechanical is None:
+        report = native.read_check(check, Project.read(manifest))["report"]
+        mechanical = [
+            props["Designator"]
+            for component in report["pcbNetlist"]["components"].values()
+            if (props := component["props"])["Add into BOM"] == "no"
+            and parts[props["Designator"]]["fit"] == "manual"
+        ]
+    review = delivery.review(
+        *source, variant=variant, paste_drills=True, dnp=dnp, mechanical=mechanical
+    )
+    for side in ("top", "bottom"):
+        face = review["layers"][side]
+        holes = face["paste_drills"]
+        print(
+            side, holes["affected"], "overlaps in", holes["checked"], "checked drills"
+        )
+        print(holes["unresolved"], face["stencil"])
+    return legend, review
 
 
 def delivery_review(bundle, design_profile, labels, font, minimum, *, four_layer=False):

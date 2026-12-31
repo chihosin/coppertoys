@@ -245,6 +245,25 @@ def test_project_proofs_and_mounted_side(tmp_path):
         "silkscreen fontWeight",
         "below preferred width",
     }
+    for value, relation in ((False, "different"), (True, "equal"), (None, "unknown")):
+        if value is None:
+            del candidate["silkscreen"]["bottomMirrored"]
+        else:
+            candidate["silkscreen"]["bottomMirrored"] = value
+        default = check_intent(md, p.manifest, facts)
+        explained = check_intent(md, p.manifest, facts, explain=True)
+        result = explained["candidates"]["prototype"]
+        (assertion,) = [
+            r
+            for r in result.pop("comparison")
+            if r["field"] == "silkscreen.bottomMirrored"
+        ]
+        assert explained == default
+        assert assertion["source"] == "submitted_assertion"
+        assert assertion["relation"] == relation
+        assert assertion["observed"] is value
+        assert ("bottom mirroring" in result["missing"]) is (value is None)
+        assert ("bottom mirroring" in result["failures"]) is (value is False)
 
 
 def _rank_widths(tmp_path, records, routes, *, explain=False):

@@ -260,3 +260,155 @@ def test_variant_stencil_preserves_window_identity_and_excludes_intentional_gaps
     with pytest.raises(ArtworkConflict) as conflict:
         require_clean_layers({"top": dict(layer, stencil=extra)})
     assert conflict.value.conflicts == {"top": {"stencil_unexpected": ["TP1.1"]}}
+
+
+def test_paste_tracks_windows_slots_and_unassigned_sweeps():
+    from coppertoys.artwork import Drill, _paste_drills
+
+    targets = {"U1.1": box(0, 0, 2, 1), "R1.1": box(3, 0, 4, 1)}
+    image = box(0, 0, 0.8, 1) | box(1.2, 0, 2, 1) | box(5, 0, 6, 1)
+    vias = {
+        "outside": Drill("via:1", True, 0.5, ((-0.2, 0.5),)),
+        "touch": Drill("via:2", True, 0.5, ((-0.25, 0.5),)),
+        "slot": Drill("via:3", True, 0.2, ((0.5, 0.5), (1.5, 0.5))),
+        "stray": Drill("via:4", True, 0.2, ((5.5, 0.5),)),
+        "gap": Drill("via:5", True, 0.2, ((1, 0.5),)),
+        "sliver": Drill("via:6", True, 0.5, ((2.24999999, 0.5),)),
+        "diagonal": Drill("via:7", True, 0.2, ((1.5, 2), (3, 0.5))),
+    }
+    stencil = aperture_map(image, targets, omitted={"R1.1"})
+    result = _paste_drills(image, targets, stencil, vias, [], {"layer": 2})
+    assert result["eligible"] == result["checked"] == 7
+    assert result["affected"] == 4
+    assert result["unassigned"] == ["stray"]
+    assert result["treatment"] == "unknown"
+    rows = {r["objects"][-1]: r for r in result["evaluated"]}
+    assert rows["touch"]["relation"] == "touching"
+    assert rows["gap"]["relation"] == rows["diagonal"]["relation"] == "disjoint"
+    assert 0 < rows["sliver"]["overlap_mm2"] < 1e-10
+    assert rows["outside"]["objects"] == ["U1.1", "outside"]
+    assert rows["slot"]["windows"] == stencil["targets"]["U1.1"]["windows"]
+    assert len(rows["slot"]["windows"]) == 2
+    assert rows["slot"]["ends"] == ((0.5, 0.5), (1.5, 0.5))
+    assert rows["slot"]["layer"] == 2
+    assert result["lands"]["R1.1"]["omitted"]
+    full = result["lands"]["U1.1"]
+    assert full["covered_mm2"] == pytest.approx(1.6)
+    assert full["area_mm2"] == 2
+    assert full["affected"] == ["outside", "slot", "sliver"]
+    assert full["drills"] == ["outside", "slot", "gap", "sliver"]
+
+
+def test_paste_near_a_sweep_chord_cannot_establish_clearance():
+    from math import cos, pi, sin
+
+    from coppertoys.artwork import Drill, _paste_drills
+
+    angle = pi / 384
+    x, y = (0.99999 * f(angle) for f in (cos, sin))
+    image = box(x, y, x + 0.1, y + 0.1)
+    hit = Drill("via:1", True, 2, ((0, 0),))
+    result = _paste_drills(image, {}, None, {"v": hit}, [], {"layer": 1})
+    assert result["status"] == "incomplete"
+    assert result["unresolved"][0]["relation"] == "unresolved_precision"
+    assert result["checked"] == 0
+
+
+def test_sparse_paste_uses_at_most_two_exact_land_tests_per_via(monkeypatch):
+    from coppertoys.artwork import Drill, _paste_drills
+    from shapely.geometry.base import BaseGeometry
+
+    targets = {str(i): box(i * 2, 0, i * 2 + 1, 1) for i in range(1000)}
+    vias = {
+        k: Drill("via:" + k, True, 0.3, ((2 * int(k) + 0.5, 0.5),)) for k in targets
+    }
+    image = box(0, 0, 2000, 1)
+    stencil = aperture_map(image, targets)
+    land_ids = {id(g) for g in targets.values()}
+    calls = 0
+    original = BaseGeometry.intersection
+
+    def count(a, b, *args, **kwargs):
+        nonlocal calls
+        if (
+            (id(a) in land_ids or id(b) in land_ids)
+            and a is not image
+            and b is not image
+        ):
+            calls += 1
+        return original(a, b, *args, **kwargs)
+
+    monkeypatch.setattr(BaseGeometry, "intersection", count)
+    result = _paste_drills(image, targets, stencil, vias, [], {"layer": 1})
+    assert result["checked"] == result["affected"] == 1000
+    assert all(result["lands"][k]["affected"] == [k] for k in targets)
+    assert 0 < calls <= 2000
+
+
+@pytest.mark.parametrize("x, edge", [(1.1, 1.2), (7.72, 7.82)])
+def test_decimal_tangency_survives_translation(x, edge):
+    from coppertoys.artwork import Drill, _paste_drills
+
+    paste = box(edge, 0, 20, 10)
+    lands = {"U.1": paste}
+    vias = {"v": Drill("op", True, 0.2, ((x, 5),))}
+    result = _paste_drills(
+        paste, lands, aperture_map(paste, lands), vias, [], {"layer": 1}
+    )
+    (row,) = result["evaluated"]
+    assert row["relation"] == "touching"
+    assert row["overlap_mm2"] == 0 and not row["windows"]
+    assert result["affected"] == 0
+    assert not result["lands"]["U.1"]["drills"]
+
+
+def test_round_paste_chord_cannot_establish_clearance():
+    from coppertoys.artwork import Drill, _paste_drills, gerber_geometry
+    from gerbonara.rs274x import GerberFile
+
+    film = GerberFile.from_string(
+        "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.5*%\nD10*\nX0Y0D03*\nM02*"
+    )
+    precision = {}
+    paste = gerber_geometry(film, _precision=precision)
+    hit = Drill("via:1", True, 0.2, ((0.21, 0.27999),))
+    assert hit.sweep.disjoint(paste)
+    result = _paste_drills(paste, {}, None, {"v": hit}, [], {"layer": 1}, **precision)
+    assert result["status"] == "incomplete"
+    assert result["unresolved"][0]["relation"] == "unresolved_precision"
+    assert result["affected"] is None
+
+
+def test_two_windows_retain_the_uncertain_intersection():
+    import math
+
+    from coppertoys import artwork
+    from shapely import Point
+
+    theta = math.pi / 256
+    center = (0.69998 * math.cos(theta), 0.69998 * math.sin(theta))
+    via = artwork.Drill("via", True, 0.4, (center,))
+    a = Point(0, 0).buffer(0.5, quad_segs=64)
+    b = box(0.56, -0.1, 0.76, 0.1)
+    targets = {"a": box(-0.5, -0.5, 0.5, 0.5), "b": b}
+
+    def result(image):
+        return artwork._paste_drills(
+            image,
+            targets,
+            artwork.aperture_map(image, targets),
+            {"v": via},
+            [],
+            {"layer": 1},
+            curve_error=0.5 * (1 - math.cos(theta)),
+        )
+
+    assert result(a)["unresolved"]
+    both = result(a.union(b))
+    assert both["affected"] == 1
+    assert both["checked"] == 1
+    assert both["status"] == "incomplete"
+    assert both["lands"]["b"]["affected"] == ["v"]
+    assert both["unresolved"][0]["reason"] == "unresolved_precision"
+    assert both["unresolved"][0]["windows"] == both["lands"]["a"]["windows"]
+    assert both["advisory"][0]["windows"] == both["lands"]["b"]["windows"]

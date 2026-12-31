@@ -2,11 +2,32 @@ import pytest
 from coppertoys import EasyEDADesign, Project
 from coppertoys.easyeda_design import StaleDesignError
 from coppertoys.eprj3 import Stream
+from sdk_parity.typeface import test_typeface
 from test_assembly import saved
+
+face = test_typeface.face
 
 
 def design(tmp_path):
     return EasyEDADesign.from_file(saved(tmp_path).manifest)
+
+
+@pytest.mark.parametrize("layer", [3, 4])
+@pytest.mark.parametrize("custom", [False, True])
+def test_silk_mirror_defaults_and_overrides(request, layer, custom):
+    from coppertoys.design import Design
+
+    board = Design({"p": [({"type": "DOCHEAD"}, {"docType": "PCB", "uuid": "p"})]})
+    options = {"font_path": request.getfixturevalue("face")} if custom else {}
+    for index, flag in enumerate((None, True, False)):
+        override = {} if flag is None else {"mirror": flag}
+        uid = board.add_silk_text("F", (1, index), layer=layer, **options, **override)
+        board.silkscreen(uid, angle=90)
+    assert [r["mirror"] for h, r in board.doc if h["type"] == "STRING"] == [
+        layer == 4 and not custom,
+        True,
+        False,
+    ]
 
 
 def test_properties_and_reversal(tmp_path):

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections import Counter
+from contextlib import nullcontext
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -31,7 +34,8 @@ def verify_bundle(manifest: Path, check: Path, films: Path):
 
     proof = verified(decode(check.read_bytes()), "native-check/2")
     docs = read_documents(next((manifest.parent / "pcb").glob("*.epcb2")))
-    return _bound_report(manifest, proof, films, design_digest(docs))
+    report, _ = _bound_report(manifest, proof, films, design_digest(docs))
+    return report
 
 
 def _bound_report(manifest, proof, films, design_sha256, *, archive=None):
@@ -66,7 +70,7 @@ def _bound_report(manifest, proof, films, design_sha256, *, archive=None):
         from .fab.ipc2581 import read_ipc2581
 
         read_ipc2581((films / "ipc.xml").read_bytes(), revision="C")
-    return report
+    return report, receipt
 
 
 def _drill_error(a, b):
@@ -163,6 +167,10 @@ def _match_operations(expected, observed, tolerance, *, unique_sources=False):
 def match_drills(expected, observed, tolerance=0.003):
     """Match physical operations one-to-one. Legacy extent tuples compare extents only."""
     matches = _match_operations(expected, observed, tolerance)
+    return _drill_summary(expected, matches)
+
+
+def _drill_summary(expected, matches):
     return {
         "count": len(expected),
         "maximum_mm": max(
@@ -257,80 +265,182 @@ def _pre_drill_copper(board, layer):
     )
 
 
-def review(manifest, check, films, *, dnp=(), mechanical=(), variant=None):
-    """Return measurements and discrepancies. No implicit fabrication approval."""
+def _review_drills(archive, names, view, layer_count, *, paste_drills):
+    from .artwork import _view_drills, drill_operations
+    from .native_films import _DRILL_FILMS, _check_through_headers
+
+    summaries = {}
+    matched = {}
+    for role, expected in _view_drills(view).items():
+        member = _DRILL_FILMS[role][0]
+        if not expected and member not in names:
+            continue
+        if paste_drills:
+            _check_through_headers(archive.read(member), role, layer_count)
+        observed = drill_operations(archive, role)
+        hits = _match_operations(expected, observed, 0.003, unique_sources=paste_drills)
+        summaries[role] = _drill_summary(expected, hits)
+        if paste_drills:
+            matched[role] = {
+                e.source: hit for e, hit in zip(expected, hits, strict=True)
+            }
+            if len(matched[role]) != len(expected):
+                raise ValueError("Duplicate saved drill source")
+    if not paste_drills:
+        return summaries, {}, []
+    if any(
+        n.lower().endswith(".drl") and n not in {s[0] for s in _DRILL_FILMS.values()}
+        for n in names
+    ):
+        raise ValueError("Unsupported drill film")
+    via_hits = matched.get("via_subset", {})
+    for source, hit in via_hits.items():
+        if _drill_error(hit, matched["plated"][source]) > 0:
+            raise ValueError("Conflicting via subset " + source)
+    other_holes = [
+        {"objects": [source], "operation": hit.source, "reason": "not a via"}
+        for role in ("plated", "non_plated")
+        for source, hit in matched.get(role, {}).items()
+        if role == "non_plated" or source not in via_hits
+    ]
+    return summaries, via_hits, other_holes
+
+
+def review(
+    manifest, check, films, *, dnp=(), mechanical=(), variant=None, paste_drills=False
+):
+    """Return measurements and discrepancies. No implicit fabrication approval.
+
+    Set paste_drills=True to compare registered paste with matched via sweeps
+    on each outer face. Hole treatment requires independent process evidence.
+    """
     from .eprj3 import Project, decode
     from .fab import FabView
+    from .native import read_check
 
+    if type(paste_drills) is not bool:
+        raise ValueError("Expected a boolean paste_drills option")
     project = Project.read(manifest)
-    proof = verified(decode(check.read_bytes()), "native-check/2")
+    proof = (
+        read_check(check, project)
+        if paste_drills
+        else verified(decode(check.read_bytes()), "native-check/2")
+    )
     view = FabView.from_project(project)
-    result = _review(project, proof, films, view, dnp, mechanical, variant=variant)
+    with (
+        _ReviewedArchive((films / "gerber.zip").read_bytes())
+        if paste_drills
+        else nullcontext()
+    ) as archive:
+        result = _review(
+            project,
+            proof,
+            films,
+            view,
+            dnp,
+            mechanical,
+            variant=deepcopy(variant) if paste_drills else variant,
+            archive=archive,
+            paste_drills=paste_drills,
+        )
     result["project_sha256"] = project.digest
     return result
 
 
 def _review(
-    project, proof, films, view, dnp, mechanical, *, variant, strict_archive=None
+    project,
+    proof,
+    films,
+    view,
+    dnp,
+    mechanical,
+    *,
+    variant,
+    archive=None,
+    strict=False,
+    paste_drills=False,
 ):
     from shapely import Point, Polygon
 
     from . import EasyEDAError
+    from ._assessment import digest, pad_id
     from .artwork import (
+        _aperture_map,
         _open_archive,
-        _view_drills,
-        aperture_map,
-        drill_operations,
+        _paste_drills,
         film_geometry,
         inner_copper,
         overlap_patches,
     )
     from .copper import CopperBoard, Design
+    from .fab.films import artwork_layers
     from .geometry import stroke
     from .native import _require_clean_copper
-    from .native_films import _DRILL_FILMS, _LAYER_FILMS
+    from .native_films import _LAYER_FILMS
     from .quality import artwork_pad_notches
 
     pcb = project.board().pcb
     d = Design._from_stream(project.streams[pcb.atoms[0].path])
-    report = _bound_report(
-        project.manifest, proof, films, design_digest(d.docs), archive=strict_archive
+    report, receipt = _bound_report(
+        project.manifest, proof, films, design_digest(d.docs), archive=archive
     )
     if project.digest != report["project_sha256"]:
         raise ValueError("Changed review project")
     board = CopperBoard.from_report(d, report)
-    if strict_archive is not None:
+    if strict:
         _require_clean_copper(proof, board)
-    archive = strict_archive or films / "gerber.zip"
-    drills = _view_drills(view)
+    archive = archive or films / "gerber.zip"
     with _open_archive(archive) as z:
         names = z.namelist()
         if len(names) != len(set(names)):
             raise ValueError("Duplicate film in archive")
-    result = {
-        "assembly": assembly(d, report, films, dnp=dnp, mechanical=mechanical),
-        "drills": {
-            k: match_drills(v, drill_operations(archive, k))
-            for k, v in drills.items()
-            if v or _DRILL_FILMS[k][0] in names
-        },
-        "layers": {},
-    }
+    result = {"assembly": assembly(d, report, films, dnp=dnp, mechanical=mechanical)}
+    result["drills"], via_hits, other_holes = _review_drills(
+        archive, names, view, len(board.layers), paste_drills=paste_drills
+    )
+    result["layers"] = {}
+    paste_layers = {}
+    if paste_drills:
+        paste_layers = {
+            film.side: film
+            for film in artwork_layers(view, board.layers)
+            if film.role == "PASTEMASK"
+        }
+        evidence = {
+            "project_sha256": project.digest,
+            "project": report.get("project"),
+            "session": report.get("session"),
+            "board": project.board().uuid,
+            "pcb": pcb.uuid,
+            "check_sha256": proof["sha256"],
+            "films_sha256": receipt["sha256"],
+            "gerber_sha256": receipt["files"]["gerber.zip"],
+            "variant_sha256": digest(variant) if variant is not None else None,
+        }
     excluded = set()
     if variant is not None:
         from .assembly import apply_variant, read_assembly
 
         parts = apply_variant(read_assembly(project), variant)
+    if paste_drills or variant is not None:
         excluded = set(result["assembly"]["dnp"] + result["assembly"]["mechanical"])
     inner = inner_copper(archive, board.layers)
     for layer in board.layers:
         side = {1: "top", 2: "bottom"}.get(layer, f"inner_{layer}")
+        paste_layer = paste_layers.get(side.upper())
+        precision = {}
         images = {"copper": inner[layer]} if layer in inner else {}
         for k, (name, _) in _LAYER_FILMS.get(side, {}).items():
             if name not in names:
                 continue
             try:
-                images[k] = film_geometry(archive, side, k)
+                images[k] = film_geometry(
+                    archive,
+                    side,
+                    k,
+                    expected_layer=paste_layer if k == "paste" else None,
+                    _precision=precision if paste_drills and k == "paste" else None,
+                )
             except EasyEDAError as exc:
                 if k not in {"silk", "paste"} or "no graphical objects" not in str(exc):
                     raise
@@ -338,14 +448,23 @@ def _review(
             raise ValueError(f"Missing copper on {side}")
         metal = images["copper"].buffer(0.003)
         vias = [v for v in board.vias if layer not in v.unused]
-        targets = {
-            f"{p.ref}.{p.pin}": p.land(layer)
+        pads = [
+            p
             for p in board.pads
             if layer not in inner and p.pin and p.layers == (layer,)
+        ]
+        counts = Counter((p.ref, p.pin) for p in pads) if paste_drills else {}
+        targets = {
+            (
+                pad_id(p) if counts.get((p.ref, p.pin), 0) > 1 else f"{p.ref}.{p.pin}"
+            ): p.land(layer)
+            for p in pads
         }
+        if paste_drills and len(targets) != len(pads):
+            raise ValueError("Ambiguous stencil pad identity")
         omitted = {k for k in targets if k.rpartition(".")[0] in excluded}
         paste = images.get("paste", Polygon())
-        if targets and not omitted and "paste" not in images:
+        if targets and not omitted and "paste" not in images and not paste_drills:
             raise KeyError(f"Missing paste on {side}")
         expected = _pre_drill_copper(board, layer)
         overlap = (
@@ -375,10 +494,37 @@ def _review(
                 if overlap is not None and overlap.area
                 else {}
             ),
-            "stencil": aperture_map(paste, targets, omitted=omitted)
-            if targets
-            else None,
+            "stencil": _aperture_map(paste, targets, omitted) if targets else None,
         }
+        if paste_drills and layer not in inner:
+            member = _LAYER_FILMS[side]["paste"][0]
+            findings = result["layers"][side]
+            reason = None
+            if "paste" not in images:
+                reason = "Missing paste film"
+            elif paste_layer is None:
+                reason = "No saved paste reference"
+            else:
+                if omitted:
+                    _omit_openings(
+                        view,
+                        paste_layer.key,
+                        omitted.difference(findings["stencil"]["unexpected"]),
+                    )
+                try:
+                    _check_registered(view, paste_layer, paste, member)
+                except ValueError as error:
+                    reason = str(error)
+            findings["paste_drills"] = _paste_drills(
+                paste,
+                targets,
+                findings["stencil"],
+                via_hits,
+                other_holes,
+                dict(evidence, side=side, layer=layer, member=member),
+                reason=reason,
+                **precision,
+            )
     if variant is not None:
         result["variant"] = variant_review(result, parts)
     return result
@@ -583,13 +729,26 @@ def checked_artwork(
             view,
             dnp,
             mechanical,
-            strict_archive=archive,
+            archive=archive,
+            strict=True,
             variant=variant,
         )
         _check_layer_results(
             result, view, archive, silk_font, font_hash, minimum_silk_iou, pcb=board.pcb
         )
         return result, _checked_members(archive, stack, auxiliary, view, result)
+
+
+def _omit_openings(view, key, omitted):
+    def keep(item):
+        ref, separator, local = item.source.partition("/")
+        if item.kind != "opening" or not separator:
+            return True
+        pad = f"{ref}.{item.pin}"
+        return pad not in omitted and f"{pad}#{local}" not in omitted
+
+    if omitted:
+        view.layers[key] = [item for item in view.layers.get(key, ()) if keep(item)]
 
 
 def _checked_members(archive, stack, auxiliary, view, result):
@@ -608,14 +767,7 @@ def _checked_members(archive, stack, auxiliary, view, result):
     for side, key in (("top", "TOP_PASTE_MASK"), ("bottom", "BOT_PASTE_MASK")):
         stencil = result["layers"][side]["stencil"]
         if stencil and stencil["omitted"]:
-            omitted = set(stencil["omitted"])
-            view.layers[key] = [
-                item
-                for item in view.layers.get(key, ())
-                if item.kind != "opening"
-                or "/" not in item.source
-                or f"{item.source.split('/', 1)[0]}.{item.pin}" not in omitted
-            ]
+            _omit_openings(view, key, set(stencil["omitted"]))
             if not view.layers[key] and result["layers"][side]["areas"].get("paste"):
                 raise ValueError(f"Unexpected paste on {side}")
     specs = {

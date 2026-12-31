@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from dataclasses import dataclass
-from math import isfinite, pi
+from math import cos, isfinite, pi, ulp
 from zipfile import ZipFile
 
 from gerbonara import graphic_primitives as gp
 from gerbonara.utils import MM, approximate_arc
-from shapely import LineString, Point, Polygon, box, get_parts, union_all
+from shapely import LineString, Point, Polygon, STRtree, box, get_parts, union_all
 from shapely.affinity import rotate, scale
 
 from .native_films import _LAYER_FILMS, _drill, _gerber, _inner_films
+
+_ARC_ERROR = 0.001
+_QUADRANT_SEGMENTS = 64
 
 
 def _open_archive(archive):
@@ -21,7 +24,7 @@ def _open_archive(archive):
 
 def _shape(prim, tolerance):
     if isinstance(prim, gp.Circle):
-        return Point(prim.x, prim.y).buffer(prim.r, quad_segs=64)
+        return Point(prim.x, prim.y).buffer(prim.r, quad_segs=_QUADRANT_SEGMENTS)
     if isinstance(prim, gp.Rectangle):
         x, y, w, h = prim.x, prim.y, prim.w / 2, prim.h / 2
         angle = prim.rotation
@@ -67,10 +70,12 @@ def _shape(prim, tolerance):
         points = [(prim.x1, prim.y1), (prim.x2, prim.y2)]
     else:
         raise TypeError(f"Unsupported primitive {type(prim).__name__}")
-    return LineString(points).buffer(prim.width / 2, quad_segs=64)
+    return LineString(points).buffer(prim.width / 2, quad_segs=_QUADRANT_SEGMENTS)
 
 
-def film_geometry(archive, side, kind, *, arc_error=0.001):
+def film_geometry(
+    archive, side, kind, *, arc_error=_ARC_ERROR, expected_layer=None, _precision=None
+):
     """Resolve dark and clear runs in draw order, including zero-offset flashes."""
     from math import isfinite
 
@@ -80,8 +85,8 @@ def film_geometry(archive, side, kind, *, arc_error=0.001):
         spec = _LAYER_FILMS[side][kind]
         if z.namelist().count(spec[0]) != 1:
             raise ValueError("Expected one native film")
-        film, _ = _gerber(z, spec)
-    return gerber_geometry(film, arc_error=arc_error)
+        film, _ = _gerber(z, spec, expected_layer=expected_layer)
+    return gerber_geometry(film, arc_error=arc_error, _precision=_precision)
 
 
 def inner_copper(archive, layers):
@@ -98,7 +103,17 @@ def inner_copper(archive, layers):
     return images
 
 
-def gerber_geometry(film, *, arc_error=0.001):
+def _chord_error(prim, tolerance):
+    if isinstance(prim, gp.ArcPoly):
+        return tolerance if any(prim.arc_centers) else 0.0
+    if isinstance(prim, gp.Rectangle):
+        return 0.0
+    radius = prim.r if isinstance(prim, gp.Circle) else prim.width / 2
+    sagitta = radius * (1 - cos(pi / (4 * _QUADRANT_SEGMENTS)))
+    return sagitta + (tolerance if isinstance(prim, gp.Arc) else 0.0)
+
+
+def gerber_geometry(film, *, arc_error=_ARC_ERROR, _precision=None):
     """Resolve an independently parsed Gerber film, preserving draw polarity."""
     from itertools import groupby
     from math import isfinite
@@ -108,7 +123,13 @@ def gerber_geometry(film, *, arc_error=0.001):
     image = Polygon()
     primitives = (p for obj in film.objects for p in obj.to_primitives(MM))
     for dark, run in groupby(primitives, key=lambda p: p.polarity_dark):
-        shapes = [_shape(p, arc_error) for p in run]
+        shapes = []
+        for p in run:
+            shapes.append(_shape(p, arc_error))
+            if _precision is not None:
+                _precision["curve_error"] = max(
+                    _precision.get("curve_error", 0), _chord_error(p, arc_error)
+                )
         if any(s.is_empty or not s.is_valid for s in shapes):
             raise ValueError("Invalid or unsupported film geometry")
         batch = union_all(shapes)
@@ -125,21 +146,28 @@ def aperture_map(image, targets, *, omitted=()):
     window and missing windows are evidence for a recipe to classify.
     """
     omitted = set(omitted)
+    if image.is_empty and not omitted:
+        raise ValueError("Empty aperture check")
+    return _aperture_map(image, targets, omitted)
+
+
+def _aperture_map(image, targets, omitted):
     if not omitted <= targets.keys():
         raise ValueError("Unknown omitted target")
-    if not targets or not image.is_valid or (image.is_empty and not omitted):
+    if not targets or not image.is_valid:
         raise ValueError("Empty aperture check")
     windows = list(get_parts(image))
+    index = STRtree(windows)
     groups = [[] for _ in windows]
     entries = {}
     for key, shape in targets.items():
         if shape.is_empty or not shape.is_valid or shape.area <= 0:
             raise ValueError(f"Invalid target {key}")
-        ids = [
-            i
-            for i, g in enumerate(windows)
-            if g.intersects(shape) and g.intersection(shape).area > 1e-10
-        ]
+        ids = sorted(
+            int(i)
+            for i in index.query(shape)
+            if windows[i].intersection(shape).area > 1e-10
+        )
         for i in ids:
             groups[i].append(key)
         entries[key] = {"windows": ids, "uncovered_area": shape.difference(image).area}
@@ -210,9 +238,161 @@ class Drill:
             raise ValueError(f"Invalid drill {self.source}")
 
     @property
+    def _axis(self):
+        return Point(self.ends[0]) if len(self.ends) == 1 else LineString(self.ends)
+
+    @property
+    def _roundoff(self):
+        return 2 * (ulp(self.diameter) + max(ulp(v) for p in self.ends for v in p))
+
+    def _gap(self, image):
+        if image.is_empty:
+            return float("inf")
+        gap = self._axis.distance(image) - self.diameter / 2
+        return 0.0 if abs(gap) <= self._roundoff else gap
+
+    @property
     def sweep(self):
-        axis = Point(self.ends[0]) if len(self.ends) == 1 else LineString(self.ends)
-        return axis.buffer(self.diameter / 2, quad_segs=96)
+        return self._axis.buffer(self.diameter / 2, quad_segs=96)
+
+
+def _window_hits(hit, sweep, index, curve_error):
+    distance = hit.diameter / 2 + curve_error + hit._roundoff
+    positive, uncertain = {}, []
+    touching = False
+    for i in sorted(
+        map(int, index.query(hit._axis, predicate="dwithin", distance=distance))
+    ):
+        window = index.geometries[i]
+        gap = hit._gap(window)
+        if curve_error and abs(gap) <= curve_error:
+            uncertain.append(i)
+        elif gap < 0:
+            overlap = sweep.intersection(window)
+            if overlap.area > 0:
+                positive[i] = overlap
+            else:
+                uncertain.append(i)
+        elif gap == 0:
+            touching = True
+    return positive, uncertain, touching
+
+
+def _paste_drills(
+    image, targets, stencil, vias, excluded, evidence, *, reason=None, curve_error=0.0
+):
+    """Measure one registered face. Each saved via owns one physical operation."""
+    from ._assessment import assessment
+
+    sources = list(vias)
+    if reason is not None:
+        return {
+            **assessment(
+                evidence,
+                sources,
+                [],
+                unresolved=[{"reason": reason}],
+                excluded=excluded,
+            ),
+            "eligible": len(vias),
+            "checked": 0,
+            "affected": None,
+            "unassigned": None,
+            "lands": {},
+            "treatment": "unknown",
+        }
+
+    hits = list(vias.values())
+    sweeps = [hit.sweep for hit in hits]
+    index = STRtree(sweeps)
+    windows = list(get_parts(image))
+    window_index = STRtree(windows)
+    unresolved = []
+    overlaps = []
+    rows = []
+    for source, hit, sweep in zip(sources, hits, sweeps, strict=True):
+        positive, uncertain, touching = _window_hits(
+            hit, sweep, window_index, curve_error
+        )
+        overlap = union_all(list(positive.values())) if positive else Polygon()
+        if positive:
+            relation, status = "positive_area", "review"
+            if uncertain:
+                unresolved.append(
+                    {
+                        "check": "paste_drill",
+                        "layer": evidence["layer"],
+                        "objects": [source],
+                        "operation": hit.source,
+                        "windows": uncertain,
+                        "reason": "unresolved_precision",
+                    }
+                )
+        elif uncertain:
+            relation, status = "unresolved_precision", "unresolved"
+        elif touching:
+            relation, status = "touching", "measured"
+        else:
+            relation, status = "disjoint", "measured"
+        overlaps.append(overlap)
+        rows.append(
+            {
+                "check": "paste_drill",
+                "layer": evidence["layer"],
+                "objects": [source],
+                "operation": hit.source,
+                "ends": hit.ends,
+                "drill_mm": hit.diameter,
+                "status": status,
+                "relation": relation,
+                "overlap_mm2": None if status == "unresolved" else overlap.area,
+                "windows": list(positive),
+                **({"uncertain_windows": uncertain} if uncertain else {}),
+                "treatment": "unknown",
+            }
+        )
+
+    lands = {}
+    for key, land in targets.items():
+        target = stencil["targets"][key]
+        drills = []
+        affected = []
+        printed = land.intersection(image)
+        for i in sorted(index.query(land)):
+            if hits[i]._gap(land) < 0 and sweeps[i].intersection(land).area > 0:
+                drills.append(sources[i])
+                if (
+                    overlaps[i].area
+                    and hits[i]._gap(printed) < 0
+                    and overlaps[i].intersection(land).area > 0
+                ):
+                    affected.append(sources[i])
+                    rows[i]["objects"].insert(-1, key)
+        lands[key] = {
+            "windows": target["windows"],
+            "area_mm2": land.area,
+            "covered_mm2": printed.area,
+            "drills": drills,
+            "affected": affected,
+            "omitted": key in stencil["omitted"],
+        }
+
+    result = assessment(
+        evidence, sources, rows, unresolved=unresolved, excluded=excluded
+    )
+    checked = sum(row["status"] != "unresolved" for row in rows)
+    return {
+        **result,
+        "eligible": len(vias),
+        "curve_error_mm": curve_error,
+        "checked": checked,
+        "affected": len(result["advisory"]) if checked else None,
+        "unassigned": [
+            row["objects"][0] for row in result["advisory"] if len(row["objects"]) == 1
+        ],
+        "lands": lands,
+        "treatment": "unknown",
+    }
 
 
 def drill_operations(archive, role):

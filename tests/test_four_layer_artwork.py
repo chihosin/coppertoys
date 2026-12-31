@@ -528,3 +528,291 @@ def test_matching_optional_file_attributes(tmp_path):
     )
     del files[VIA]
     assert selected == files
+
+
+BOTTOM_PASTE = "Gerber_BottomPasteMaskLayer.GBP"
+
+
+def _bottom_bundle(tmp_path, *, omitted=False, covered=False):
+    project, check, films = bundle(tmp_path)
+    proof = json.loads(check.read_bytes())
+    del proof["sha256"]
+    report = proof["report"]
+    docs = native.parse_documents(report["source"])
+    docs["P"].append(
+        (
+            {"type": "LAYER", "id": '["LAYER",8]'},
+            {"layerType": "BOT_PASTE_MASK", "use": True},
+        )
+    )
+    base = docs["F"][-1][1]
+    for local, x in (("a", 200), ("b", 100)):
+        pad = dict(
+            base,
+            layerId=2,
+            centerX=x,
+            num="2",
+            hole=None,
+            bottomPasteExpansion=0,
+            defaultPad={"padType": "RECT", "width": 40, "height": 40},
+        )
+        docs["F"].append(({"type": "PAD", "id": local}, pad))
+        docs["P"].append(
+            (
+                {"type": "PAD_NET", "id": json.dumps(["PAD_NET", "j", "2", local])},
+                {"padNet": "G"},
+            )
+        )
+        report["components"][0]["pads"].append(
+            {
+                "PrimitiveId": "j" + local,
+                "PadNumber": "2",
+                "Layer": 2,
+                "X": x + 100,
+                "Y": -100,
+                "Net": "G",
+            }
+        )
+    if omitted:
+        report["pcbNetlist"]["components"]["j"]["props"]["Add into BOM"] = "no"
+        docs["G"] = [
+            ({"type": "DOCHEAD"}, {"uuid": "G", "docType": "FOOTPRINT"}),
+            ({"type": "META", "id": "META"}, {"title": "Test"}),
+            ({"type": "PAD", "id": "r"}, dict(pad, centerX=0)),
+        ]
+        docs["P"].extend(
+            [
+                (
+                    {"type": "COMPONENT", "id": "k"},
+                    {"layerId": 1, "x": 150, "y": -50, "angle": 0},
+                ),
+                ({"type": "PAD_NET", "id": '["PAD_NET","k","2","r"]'}, {"padNet": "G"}),
+            ]
+        )
+        props = {"Designator": "R1", "Footprint": "G", "Supplier Part": "C200"}
+        for key, value in props.items():
+            docs["P"].append(
+                (
+                    {"type": "ATTR", "id": "k" + key},
+                    {"parentId": "k", "key": key, "value": value},
+                )
+            )
+        report["components"].append(
+            {
+                "Designator": "R1",
+                "PrimitiveId": "k",
+                "Layer": 1,
+                "X": 150,
+                "Y": -50,
+                "Rotation": 0,
+                "Footprint": {"uuid": "G", "name": "Test"},
+                "pads": [
+                    {
+                        "PrimitiveId": "kr",
+                        "PadNumber": "2",
+                        "Layer": 2,
+                        "X": 150,
+                        "Y": -50,
+                        "Net": "G",
+                    }
+                ],
+            }
+        )
+        report["pcbNetlist"]["components"]["k"] = {
+            "props": {**props, "Add into BOM": "yes"}
+        }
+        (films / "bom.csv").write_text(
+            "Designator,Quantity,Supplier Part,Footprint\nR1,1,C200,Test\n"
+        )
+        with (films / "placements.csv").open("a") as f:
+            f.write("R1,3.81mm,-1.27mm,0,T,Test,Yes,3.81mm,-1.27mm\n")
+    source = native.encode_documents(docs)
+    (project.manifest.parent / "pcb" / "p.epcb2").write_text(source)
+    project = Project.read(project.manifest)
+    proof["files"] = project.files
+    report.update(
+        source=source,
+        project_sha256=project.digest,
+        design_sha256=native.design_digest(docs),
+    )
+    proof["summary"]["geometry"] = CopperBoard.from_project(
+        project, evidence=report
+    ).audit()
+    check.write_text(json.dumps(native.seal(proof)))
+    members = _members(LAYERS)
+    if covered:
+        mask = "Gerber_BottomSolderMaskLayer.GBS"
+        members[mask] = members[mask].split(b"%ADD11")[0] + b"M02*\n"
+    commands = b"%ADD12R,1.016X1.016*%\nD12*\nX7620000Y-2540000D03*\nX5080000Y-2540000D03*\nM02*\n"
+    if omitted:
+        commands = commands.replace(b"M02*", b"X3810000Y-1270000D03*\nM02*")
+    copper = "Gerber_BottomLayer.GBL"
+    members[copper] = members[copper].replace(b"M02*\n", commands)
+    members[BOTTOM_PASTE] = (
+        members[copper]
+        .split(b"%ADD10")[0]
+        .replace(b"BottomLayer", b"BottomPasteMaskLayer")
+        + commands
+    )
+    _archive(check, films, members)
+    return project, check, films, members
+
+
+@pytest.mark.parametrize("covered", [False, True])
+def test_paste_drills_on_bottom_with_duplicate_pin_and_plated_subset(tmp_path, covered):
+    project, check, films, _ = _bottom_bundle(tmp_path, covered=covered)
+    args = project.manifest, check, films
+    plain = delivery.review(*args)
+    assert "paste_drills" not in plain["layers"]["bottom"]
+    result = delivery.review(*args, paste_drills=True)
+    layers = result["layers"]
+    assert "paste_drills" not in layers["inner_19"]
+    assert layers["top"]["paste_drills"]["status"] == "incomplete"
+    bottom = layers["bottom"]
+    measured = bottom["paste_drills"]
+    assert measured["status"] == "review"
+    assert measured["eligible"] == measured["checked"] == measured["affected"] == 1
+    assert measured["lands"]["J1.2#a"]["affected"] == ["v"]
+    assert measured["lands"]["J1.2#b"]["affected"] == []
+    assert measured["excluded"][0]["objects"] == ["J1/p"]
+    assert measured["evidence"]["member"] == BOTTOM_PASTE
+    assert (
+        measured["evidence"]["gerber_sha256"]
+        == sha256((films / "gerber.zip").read_bytes()).hexdigest()
+    )
+    (row,) = measured["advisory"]
+    assert row["objects"] == ["J1.2#a", "v"]
+    assert row["ends"] == ((7.62, 2.54),)
+    assert row["operation"] == VIA + ":1"
+    assert row["treatment"] == "unknown"
+    assert row["relation"] == "positive_area"
+    assert bottom["stencil"]["missing"] == []
+    delivery.require_clean_layers({"bottom": bottom})
+
+
+def test_missing_or_unregistered_paste_keeps_stencil_and_avoids_false_clear(tmp_path):
+    project, check, films, members = _bottom_bundle(tmp_path)
+    args = project.manifest, check, films
+    members[BOTTOM_PASTE] = members[BOTTOM_PASTE].replace(b"7620000", b"2000000")
+    for missing in (False, True):
+        if missing:
+            del members[BOTTOM_PASTE]
+        _archive(check, films, members)
+        bottom = delivery.review(*args, paste_drills=True)["layers"]["bottom"]
+        assert "J1.2#a" in bottom["stencil"]["missing"]
+        result = bottom["paste_drills"]
+        assert result["status"] == "incomplete"
+        assert result["affected"] is None
+        assert result["checked"] == 0
+        assert result["unresolved"]
+        with pytest.raises(delivery.ArtworkConflict):
+            delivery.require_clean_layers({"bottom": bottom})
+    with pytest.raises(KeyError):
+        delivery.review(*args)
+
+
+@pytest.mark.parametrize("fit", ["dnp", "manual"])
+def test_paste_drills_preserves_variant_discrepancies(tmp_path, fit):
+    project, check, films, members = _bottom_bundle(tmp_path, omitted=True)
+    args = project.manifest, check, films
+    choices = {"dnp" if fit == "dnp" else "mechanical": ["J1"]}
+    variant = {"name": "batch", "parts": {"J1": {"fit": fit}, "R1": {"fit": "smt"}}}
+    report = delivery.review(*args, **choices, variant=variant, paste_drills=True)
+    bottom = report["layers"]["bottom"]
+    assert bottom["stencil"]["unexpected"] == ["J1.2#a", "J1.2#b"]
+    declared = delivery.review(*args, **choices, paste_drills=True)["layers"]["bottom"]
+    assert declared["stencil"] == bottom["stencil"]
+    assert declared["paste_drills"]["lands"] == bottom["paste_drills"]["lands"]
+    assert bottom["paste_drills"]["evidence"]["variant_sha256"]
+    assert bottom["paste_drills"]["lands"]["J1.2#a"]["omitted"]
+    assert bottom["paste_drills"]["affected"] == 1
+    with pytest.raises(delivery.ArtworkConflict):
+        delivery.require_clean_layers({"bottom": bottom})
+    members[BOTTOM_PASTE] = members[BOTTOM_PASTE].replace(
+        b"X7620000Y-2540000D03*\nX5080000Y-2540000D03*\n", b""
+    )
+    _archive(check, films, members)
+    bottom = delivery.review(*args, **choices, variant=variant, paste_drills=True)[
+        "layers"
+    ]["bottom"]
+    assert bottom["stencil"]["unexpected"] == []
+    assert bottom["paste_drills"]["affected"] == 0
+    assert bottom["paste_drills"]["treatment"] == "unknown"
+    variant["parts"]["J1"]["fit"] = "manual" if fit == "dnp" else "dnp"
+    with pytest.raises(ValueError):
+        delivery.review(*args, **choices, variant=variant, paste_drills=True)
+
+
+def test_paste_drills_rejects_unbound_or_conflicting_operations(tmp_path):
+    project, check, films = bundle(tmp_path)
+    args = project.manifest, check, films
+    with ZipFile(films / "gerber.zip", "a") as z:
+        z.writestr("Drill_Blind.DRL", b"")
+    with pytest.raises(ValueError, match="Changed export"):
+        delivery.review(*args, paste_drills=True)
+    _bind(check, films)
+    with pytest.raises(ValueError, match="Unsupported drill"):
+        delivery.review(*args, paste_drills=True)
+    members = _members(LAYERS)
+    members[VIA] = members[VIA].replace(b"X7.62", b"X7.621")
+    _archive(check, films, members)
+    with pytest.raises(ValueError, match="Conflicting via subset"):
+        delivery.review(*args, paste_drills=True)
+    members[VIA] = b"; #@! TF.FileFunction,Plated,1,2,Blind\n" + members[VIA]
+    _archive(check, films, members)
+    from coppertoys import EasyEDAError
+
+    with pytest.raises(EasyEDAError, match="span"):
+        delivery.review(*args, paste_drills=True)
+
+
+def test_paste_with_reflection_metadata(tmp_path):
+    from coppertoys import EasyEDAError
+
+    unchanged = b"G04 Scale: 100 percent, Rotated: No, Reflected: No*\n"
+    reflected = b"G04 Scale: 100 percent, Rotated: No, Reflected: Yes*\n"
+    p, c, f, members = _bottom_bundle(tmp_path)
+    original = members[BOTTOM_PASTE]
+    for header in (reflected, unchanged * 2):
+        members[BOTTOM_PASTE] = header + original
+        _archive(c, f, members)
+        with pytest.raises(EasyEDAError, match="transform"):
+            delivery.review(p.manifest, c, f, paste_drills=True)
+
+
+def test_print_example_can_express_a_mechanical_exclusion(tmp_path):
+    from pathlib import Path
+    from runpy import run_path
+
+    p, c, f, _ = _bottom_bundle(tmp_path, omitted=True)
+    variant = {
+        "name": "batch",
+        "parts": {"J1": {"fit": "manual"}, "R1": {"fit": "smt"}},
+    }
+    example = Path(__file__).parents[1] / "examples/pcb_inspection.py"
+    helper = run_path(str(example))["inspect_prints"]
+    for options in ({"mechanical": ["J1"]}, {}):
+        _, result = helper(p.manifest, c, f, variant, [], {}, **options)
+        assert result["variant"]["groups"]["mechanical"] == ["J1"]
+    variant["parts"]["R1"]["fit"] = "manual"
+    _, result = helper(p.manifest, c, f, variant, [], {})
+    assert result["variant"]["groups"]["manual"] == ["R1"]
+    with pytest.raises(ValueError, match="BOM exclusions"):
+        helper(p.manifest, c, f, variant, [], {}, mechanical=[])
+
+
+def test_aperture_scaling_cannot_hide_paste_over_a_via(tmp_path):
+    from coppertoys import EasyEDAError
+
+    project, check, films, members = _bottom_bundle(tmp_path, omitted=True)
+    args = project.manifest, check, films
+    members[BOTTOM_PASTE] = members[BOTTOM_PASTE].replace(
+        b"X7620000Y-2540000D03*\nX5080000Y-2540000D03*\n", b""
+    )
+    _archive(check, films, members)
+    clean = delivery.review(*args, dnp=["J1"], paste_drills=True)
+    assert clean["layers"]["bottom"]["paste_drills"]["affected"] == 0
+    members[BOTTOM_PASTE] = members[BOTTOM_PASTE].replace(b"D12*", b"%LS10*%\nD12*")
+    _archive(check, films, members)
+    with pytest.raises(EasyEDAError, match="transform"):
+        delivery.review(*args, dnp=["J1"], paste_drills=True)

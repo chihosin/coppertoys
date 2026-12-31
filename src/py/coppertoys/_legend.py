@@ -3,7 +3,7 @@
 import hashlib
 import math
 from copy import deepcopy
-from functools import cache
+from functools import cache, partial
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from ._assessment import assessment, digest
 from .eprj3 import Project, decode, inventory
 from .fab import LAYERS, Item
-from .fab.paths import Pose
+from .fab.paths import MIL, Pose
 from .fab.typeface import silk_match, silk_paths
 from .native import read_check, verified
 
@@ -213,8 +213,7 @@ def _outcomes(sample, minimum):
     return glyph, direction
 
 
-def _printed(doc, archive, font, minimum, gaps):
-    ink = cache(_ink)
+def _printed(doc, ink, font, minimum, gaps):
     for head, row in doc:
         layer = row.get("layerId")
         if layer not in _SIDES or head["type"] not in ("IMAGE", "STRING"):
@@ -244,10 +243,211 @@ def _printed(doc, archive, font, minimum, gaps):
             sample = {"reason": str(exc)}
         else:
             item = Item(key, "silk_target", paths, label=row["text"])
-            sample = _measure(side, item, ink(archive, layer), pose)
+            sample = _measure(side, item, ink(layer), pose)
         glyph, direction = _outcomes(sample, minimum)
         yield {**subject, **glyph, "check": "glyph"}
         yield {**subject, **direction, "check": "direction"}
+
+
+def _reading_bounds(row):
+    """Search window in board mm. Its size does not predict the glyph outline."""
+    angle = row.get("angle")
+    if row.get("origin") != "CENTER_MIDDLE" or angle not in (0, 90, 180, 270):
+        return None
+    size = row.get("fontSize")
+    if type(size) not in (int, float) or size <= 0 or not math.isfinite(size):
+        return None
+    if row.get("x") is None or row.get("y") is None:
+        return None
+    anchor = _pose(row)
+    dx, dy = (len(row["text"]) + 1) * size * MIL / 2, size * MIL
+    if anchor.angle in (90, 270):
+        dx, dy = dy, dx
+    return (anchor.x - dx, anchor.y - dy, anchor.x + dx, anchor.y + dy)
+
+
+class _ReadingGap(ValueError):
+    """A pair cannot be compared on an otherwise valid export."""
+
+
+def _reading_windows(strings, layer):
+    from shapely import Point, STRtree, box
+
+    windows = []
+    for row in strings.values():
+        if row["layerId"] != layer:
+            continue
+        if bounds := _reading_bounds(row):
+            windows.append(box(*bounds))
+        elif row.get("x") is not None and row.get("y") is not None:
+            windows.append(Point(Pose().point(row["x"], row["y"])[:2]))
+    return STRtree(windows)
+
+
+def _relative_ink(back, front, ink, windows):
+    from shapely import box
+    from shapely.affinity import rotate, scale, translate
+
+    from .artwork import _ARC_ERROR
+
+    def crop(row):
+        image = ink(row["layerId"])
+        if image is None:
+            raise _ReadingGap("Missing or empty silk film")
+        window = box(*_reading_bounds(row))
+        sample = image.intersection(window)
+        if not sample.area:
+            raise _ReadingGap("Missing ink at STRING anchor")
+        if window.boundary.intersects(sample):
+            raise _ReadingGap("Clipped or touching ink")
+        owners = windows(row["layerId"]).query(sample, predicate="intersects")
+        if len(owners) != 1:
+            raise _ReadingGap("Ink overlaps multiple STRING windows")
+        pose = _pose(row)
+        return translate(sample, -pose.x, -pose.y)
+
+    def matches(a, b):
+        tolerance = 2 * _ARC_ERROR
+        return a.buffer(tolerance).covers(b) and b.buffer(tolerance).covers(a)
+
+    reference, opposite = crop(front), crop(back)
+    upright = rotate(reference, front["angle"], origin=(0, 0))
+    if matches(upright, scale(upright, xfact=-1)):
+        raise _ReadingGap("Symmetric reference ink")
+    physical = scale(opposite, xfact=-1, origin=(0, 0))
+
+    def iou(sample):
+        return reference.intersection(sample).area / reference.union(sample).area
+
+    a, b = iou(physical), iou(opposite)
+    direct = a > b
+    if (
+        math.isclose(a, b)
+        or matches(reference, physical) != direct
+        or matches(reference, opposite) == direct
+    ):
+        raise _ReadingGap("No unique unscaled ink match")
+    return {
+        "physical_iou": a,
+        "opposite_iou": b,
+        "relation": "physical_reads_closer" if direct else "opposite_reads_closer",
+    }
+
+
+def _check_pair(back, front, result, gaps, directions):
+    for uid in result["objects"]:
+        if uid in gaps:
+            raise _ReadingGap(gaps[uid])
+    fields = (
+        "text",
+        "fontFamily",
+        "fontSize",
+        "angle",
+        "origin",
+        "strokeWidth",
+        "bold",
+    )
+    if any(back.get(k) != front.get(k) for k in fields):
+        raise _ReadingGap("Different STRING content, font, scale, stroke or pose")
+    if not result["bounds"] or any(
+        r.get("reverse") or r.get("italic") or r.get("expansion") for r in (back, front)
+    ):
+        raise _ReadingGap("Unsupported STRING transform or style")
+    if back["fontFamily"] == "default":
+        text, stroke = back["text"], back.get("strokeWidth")
+        if (
+            back.get("bold")
+            or not text.strip()
+            or not text.isascii()
+            or not text.isprintable()
+        ):
+            raise _ReadingGap("Unsupported built-in text")
+        if type(stroke) not in (int, float) or not math.isfinite(stroke) or stroke <= 0:
+            raise _ReadingGap("Missing or invalid built-in stroke width")
+    else:
+        for uid in result["objects"]:
+            if directions[uid]["direction"] == "unverified":
+                raise _ReadingGap(directions[uid]["reason"])
+
+
+def _reading_rows(doc, controls, ink, gaps, version, rows):
+    from .native_films import _LAYER_FILMS
+
+    strings = _strings(doc)
+    windows = cache(partial(_reading_windows, strings))
+    directions = {r["id"]: r for r in rows if r["check"] == "direction"}
+    for key, ref in controls.items():
+        if (
+            strings.get(key, {}).get("layerId") != 4
+            or strings.get(ref, {}).get("layerId") != 3
+        ):
+            raise ValueError("Expected bottom and top board STRING IDs")
+        back, front = strings[key], strings[ref]
+        result = {
+            "check": "reading_control",
+            "objects": [key, ref],
+            "side": "bottom",
+            "layer": 4,
+            "raw_mirror": back.get("mirror"),
+            "member": _LAYER_FILMS["bottom"]["silk"][0],
+            "bounds": _reading_bounds(back),
+            "reference_member": _LAYER_FILMS["top"]["silk"][0],
+            "reference_bounds": _reading_bounds(front),
+            "reference_raw_mirror": front.get("mirror"),
+            "direction": "unverified",
+        }
+        try:
+            _check_pair(back, front, result, gaps, directions)
+            comparison = _relative_ink(back, front, ink, windows)
+        except _ReadingGap as exc:
+            yield dict(result, status="unresolved", reason=str(exc))
+        else:
+            yield dict(result, status="review", **comparison)
+
+    paired = set(controls) | set(controls.values())
+    yield from _reading_groups(strings, paired, version, gaps)
+
+
+def _reading_groups(strings, paired, version, gaps):
+    from .native_films import _LAYER_FILMS
+
+    groups = {}
+    for key, row in strings.items():
+        if key in paired:
+            continue
+        layer, raw = row["layerId"], row.get("mirror")
+        side, font, angle = _SIDES[layer], row.get("fontFamily"), row.get("angle")
+        bounds = _reading_bounds(row)
+        risk = (
+            version == "4.1.148"
+            and layer == 4
+            and raw == 1
+            and font == "default"
+            and bounds is not None
+            and not any(row.get(k) for k in ("bold", "italic", "reverse", "expansion"))
+            and key not in gaps
+        )
+        group = groups.setdefault(
+            (layer, raw, font, angle, risk),
+            {
+                "check": "reading_group",
+                "objects": [],
+                "side": side,
+                "layer": layer,
+                "raw_mirror": raw,
+                "font_family": font,
+                "angle": angle,
+                "member": _LAYER_FILMS[side]["silk"][0],
+                "crops": {},
+                "status": "review" if risk else "unresolved",
+                "risk": "observed_reversal" if risk else "unverified",
+                "direction": "unverified",
+                "reason": "No paired STRING reference",
+            },
+        )
+        group["objects"].append(key)
+        group["crops"][key] = bounds
+    yield from groups.values()
 
 
 def _font_bytes(path):
@@ -257,13 +457,23 @@ def _font_bytes(path):
 
 
 def inspect_legend(
-    manifest, check, films, *, labels=None, silk_font=None, minimum_silk_iou=None
+    manifest,
+    check,
+    films,
+    *,
+    labels=None,
+    silk_font=None,
+    minimum_silk_iou=None,
+    reading_controls=None,
 ):
     """Compare board STRINGs with an independent inventory and native silk films.
 
     Supply repeated {layer, text} entries, a static monospaced font and an
     agreed IoU in (0, 1]. Missing expectations leave inventory unresolved.
     A matched silhouette alone cannot establish its physical reading direction.
+
+    Supply {bottom_id: top_id} for relative ink comparisons or {} for unpaired
+    review. Only the independent static face can verify absolute direction.
     """
     from .delivery import verify_bundle
     from .quality import silk_inventory
@@ -272,6 +482,14 @@ def inspect_legend(
         type(minimum_silk_iou) not in (int, float) or not 0 < minimum_silk_iou <= 1
     ):
         raise ValueError("Expected minimum silk IoU in (0, 1]")
+    if reading_controls is not None:
+        if not isinstance(reading_controls, dict) or not all(
+            isinstance(uid, str) and uid
+            for pair in reading_controls.items()
+            for uid in pair
+        ):
+            raise ValueError("Expected a mapping of bottom to top STRING IDs")
+        reading_controls = reading_controls.copy()
     manifest, check, films = map(Path, (manifest, check, films))
     labels = deepcopy(labels)
     project = Project.read(manifest)
@@ -312,15 +530,28 @@ def inspect_legend(
             status="failed", reason="Missing expected labels", missing=saved["missing"]
         )
     rows = [counts]
+    ink = cache(partial(_ink, archive))
     rows.extend(
         _printed(
             design.doc,
-            archive,
+            ink,
             BytesIO(face) if face is not None else None,
             minimum_silk_iou,
             gaps,
         )
     )
+    if reading_controls is not None:
+        evidence.update(
+            project=report.get("project"),
+            session=report.get("session"),
+            version=report.get("version"),
+            reading_controls_sha256=digest(reading_controls),
+        )
+        rows.extend(
+            _reading_rows(
+                design.doc, reading_controls, ink, gaps, report.get("version"), rows
+            )
+        )
     if not saved["strings"]:
         rows.append(
             {"check": "glyph", "status": "unresolved", "reason": "No board strings"}

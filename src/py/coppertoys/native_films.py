@@ -77,16 +77,22 @@ def _gerber(
     filename, layer = specification
     raw = archive.read(filename)
     text = raw.decode("utf-8")
-    labels = [line for line in text.splitlines() if line.startswith("G04 Layer:")]
+    lines = text.splitlines()
+    transforms = [
+        line.strip() for line in lines if line.lstrip().startswith("G04 Scale:")
+    ]
+    if transforms and transforms != [
+        "G04 Scale: 100 percent, Rotated: No, Reflected: No*"
+    ]:
+        raise _error(f"{filename} requires untransformed board coordinates.")
+    labels = [line for line in lines if line.startswith("G04 Layer:")]
     if labels != [f"G04 Layer: {layer}*"] or not text.rstrip().endswith("M02*"):
         raise _error(
             f"{filename} has a mismatched layer header or missing Gerber terminator."
         )
     if stack is not None:
         prefix = "G04 Layer Configs: "
-        headers = [
-            line for line in text.splitlines() if line.startswith(prefix.rstrip())
-        ]
+        headers = [line for line in lines if line.startswith(prefix.rstrip())]
         if (
             len(headers) != 1
             or not headers[0].startswith(prefix)
@@ -104,6 +110,11 @@ def _gerber(
         if tuple(n for n in order if n in stack) != tuple(stack):
             raise _error(f"{filename} differs from the native copper stack.")
     if expected_layer is not None:
+        # Gerbonara 1.6.3 warns and ignores aperture transforms.
+        identity = {"LM": "N", "LR": r"[+-]?0+(?:\.0*)?", "LS": r"\+?0*1(?:\.0*)?"}
+        for command, value in re.findall(r"%\s*(LM|LR|LS)([^*]*)\*", text):
+            if not re.fullmatch(identity[command], value):
+                raise _error(f"{filename} has an unsupported aperture transform.")
         functions = re.findall(r"TF[.]FileFunction,([^*]*)[*]", text)
         allowed = {expected_layer.function}
         if expected_layer.role == "CONDUCTOR":
