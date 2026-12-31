@@ -201,10 +201,9 @@ def physical_pad(ref, local_id, net, r, pose, layers, rules):
 
     def placed(spec):
         g = shape(spec)
+        # Polygon vertices already include the pad center and local rotation.
         if spec["padType"] != "POLYGON":
             g = translate(rotate(g, -r["padAngle"], origin=(0, 0)), dx, dy)
-        elif r["padAngle"]:
-            raise ValueError("Rotated custom pad")
         return world(g)
 
     geo = placed(r["defaultPad"])

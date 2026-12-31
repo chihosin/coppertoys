@@ -77,6 +77,11 @@ def _solid_fill(row, *, tear=False):
     return union_all(polygons)
 
 
+def _conductive_contact(a, b):
+    """Area overlap or a shared edge, excluding isolated point contacts."""
+    return a.relate_pattern(b, "2********") or a.intersection(b).length > 1e-8
+
+
 def _tear_targets(design):
     """Index the actual lands and strokes addressed by teardrop refs."""
     from shapely import LineString
@@ -167,7 +172,7 @@ def fixed_copper(design, *, text=None):
                             if (
                                 net != r["netName"]
                                 or layer not in lands
-                                or not shape.intersection(lands[layer]).area
+                                or not _conductive_contact(shape, lands[layer])
                             ):
                                 raise ValueError(f"Unverified teardrop target {ref}")
                 except (TypeError, ValueError, IndexError) as error:
@@ -650,6 +655,16 @@ class CopperBoard:
                 )
             for uid, r in saved.items():
                 other = current[uid]
+                # Pro serializes a single empty FILL reference as null on readback.
+                # Preserve named references and every TEARDROP binding.
+                if (
+                    kind == "FILL"
+                    and r.get("fillStyle") == "SOLID"
+                    and r.get("refs") == [None]
+                    and "refs" in other
+                    and other["refs"] is None
+                ):
+                    other = dict(other, refs=[None])
                 if kind == "STRING" and any(
                     not _matches_source(r.get(key), other.get(key))
                     for key in (
@@ -981,13 +996,7 @@ class CopperBoard:
                     if closest is None or pair < closest:
                         closest = pair
                 elif g.intersects(other):
-                    # A positive interior intersection already proves contact.
-                    common = (
-                        None
-                        if g.relate_pattern(other, "2********")
-                        else g.intersection(other)
-                    )
-                    if common is None or common.length > 1e-8:
+                    if _conductive_contact(g, other):
                         parent[root(i)] = root(int(j))
                         if graph is not None:
                             graph["contacts"].append((i, int(j)))
@@ -999,7 +1008,11 @@ class CopperBoard:
                                 tag,
                                 name,
                                 layer,
-                                list(common.representative_point().coords[0]),
+                                list(
+                                    g.intersection(other)
+                                    .representative_point()
+                                    .coords[0]
+                                ),
                             ]
                         )
         walls = list(self.walls())

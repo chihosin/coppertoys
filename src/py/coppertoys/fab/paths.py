@@ -261,6 +261,10 @@ def pad_stack(row, pose, layers):
     """Return enabled board layers and overrides in physical stack order."""
     from ..stackup import land_layers
 
+    angle = row.get("padAngle", 0)
+    if type(angle) not in (int, float) or not math.isfinite(angle):
+        raise ValueError("Invalid pad angle")
+
     def mapped(n):
         if n not in layers:
             raise ValueError(f"Unsupported pad stack layer {n}")
@@ -357,8 +361,6 @@ class PlacedPad:
         for layer in self.layers:
             spec = self._overrides.get(layer, row["defaultPad"])
             if spec["padType"] == "POLYGON":
-                if angle:
-                    raise ValueError("Rotated custom pad")
                 paths.append(native_path(spec["path"], pose))
             else:
                 paths.append(

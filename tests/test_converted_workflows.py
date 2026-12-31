@@ -410,3 +410,129 @@ def test_config_migration_is_a_new_digest_and_preserves_unknowns(tmp_path, monke
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="Unrecognized"):
         conversion.migrate_config(*args, expected_digest=native.project_digest(path))
+
+
+def test_teardrop_can_share_an_edge_but_not_only_a_point():
+    from coppertoys.copper import UnsupportedCopper, fixed_copper
+    from test_converted import geometry_doc
+
+    doc = geometry_doc()
+    pad = land(100, 1, "N") | {
+        "defaultPad": {"padType": "RECT", "width": 40, "height": 40}
+    }
+    doc.append(({"type": "PAD", "id": "p"}, pad))
+    tear = {
+        "netName": "N",
+        "layerId": 1,
+        "refs": ["p"],
+        "path": [120, -80, "L", 120, -120, 180, -100, 120, -80],
+    }
+    doc.append(({"type": "TEARDROP", "id": "t"}, tear))
+    assert fixed_copper(Design({"p": doc}))[1, "t"][0] == "N"
+    for path in (
+        [120, -80, "L", 150, -80, 150, -100, 120, -80],
+        [120.001, -80, "L", 120.001, -120, 180, -100, 120.001, -80],
+    ):
+        tear["path"] = path
+        with pytest.raises(UnsupportedCopper):
+            fixed_copper(Design({"p": doc}))
+
+
+@pytest.mark.parametrize("side", [1, 2])
+@pytest.mark.parametrize("angle", [90, 180])
+def test_polygon_land_is_already_in_footprint_coordinates(tmp_path, side, angle):
+    from coppertoys import EasyEDAPcb
+    from coppertoys.fab import FabView
+    from shapely import Polygon
+
+    files = fixture(tmp_path / "custom", side=side)
+    docs = native.read_documents(files.pcb_file)
+    pad = records(docs["F"], "PAD")[0][1]
+    pad.update(
+        layerId=1,
+        padAngle=angle,
+        hole=None,
+        plated=False,
+        defaultPad={
+            "padType": "POLYGON",
+            "path": [110, 50, "L", 150, 50, 150, 80, 110, 50],
+        },
+        topPasteExpansion=0,
+        bottomPasteExpansion=0,
+    )
+    pcb_doc = next(doc for doc in docs.values() if doc[0][1]["docType"] == "PCB")
+    records(pcb_doc, "PAD_NET")[0][1]["padNet"] = "N"
+    files.pcb_file.write_text(native.encode_documents(docs))
+    d = Design(docs)
+    anchors = [(760, 340), (760, 300), (730 if side == 1 else 790, 300)]
+    expected = [(x * 0.0254, y * 0.0254) for x, y in anchors]
+    shape = Polygon(expected)
+    assert d.pad("J1", "1").land(side).symmetric_difference(shape).area < 1e-10
+    with EasyEDAPcb(files.project_file) as pcb:
+        saved = pcb.footprints[0].pads[0]
+        assert saved.land(side).symmetric_difference(shape).area < 1e-10
+        assert saved.board_bounds.min_x == pytest.approx(shape.bounds[0])
+        assert saved.board_bounds.max_y == pytest.approx(shape.bounds[3])
+        local = saved.get_bounds()
+        assert (local.min_x - saved.at_x, local.max_x - saved.at_x) == pytest.approx(
+            (-20 * 0.0254, 10 * 0.0254) if side == 1 else (-10 * 0.0254, 20 * 0.0254)
+        )
+    view = FabView.from_project(Project.read(files.project_file))
+    (item,) = [
+        x for layer in view.layers.values() for x in layer if x.kind == "pad_land"
+    ]
+    assert bounds(item.paths) == pytest.approx(shape.bounds)
+
+
+def test_solid_fill_null_placeholder_in_native_readback():
+    import json
+
+    from coppertoys.copper import CopperBoard, CopperEvidenceError
+    from test_stackup import source
+
+    doc = source()
+    stack = [
+        dict(
+            doc[i + 1][1],
+            layerId=json.loads(doc[i][0]["id"])[1],
+            layerType=doc[i][1]["layerType"],
+        )
+        for i in range(1, 15, 2)
+    ]
+    header = {"type": "FILL", "id": "f"}
+    fill = {
+        "refs": [None],
+        "layerId": 16,
+        "netName": "P",
+        "fillStyle": "SOLID",
+        "path": [["R", 40, -20, 50, 70, 0, 0]],
+    }
+    doc.append((header, fill))
+
+    def bind(saved, live):
+        design = Design({"pcb": doc[:-1] + [(header, saved)]})
+        return CopperBoard.from_report(
+            design,
+            {
+                "pcb": "pcb",
+                "stackup": {"unit": "mil", "layers": stack},
+                "components": [],
+                "copper": [],
+                "source": native.encode_documents({"pcb": doc[:-1] + [(header, live)]}),
+            },
+        )
+
+    live = dict(fill, refs=None)
+    assert bind(fill, live).evidence == "native"
+    for changed in [
+        dict(live, netName="Q"),
+        dict(live, layerId=15),
+        dict(live, width=1),
+        dict(live, refs=["p"]),
+        dict(live, path=[["R", 40, -20, 50, 71, 0, 0]]),
+    ]:
+        with pytest.raises(CopperEvidenceError, match="Runtime FILL mismatch"):
+            bind(fill, changed)
+    for refs in [["p"], ["p", None], [None, None]]:
+        with pytest.raises(CopperEvidenceError, match="Runtime FILL mismatch"):
+            bind(dict(fill, refs=refs), live)

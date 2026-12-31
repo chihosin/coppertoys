@@ -431,10 +431,7 @@ class FabView:
                             x, y, u, v = bounds([native_path(spec["path"], pose)])
                             if min(u - x, v - y) <= -2 * expand:
                                 return None, 0
-                        if expand < 0 or row["padAngle"]:
-                            raise ValueError(
-                                f"Unsupported polygon offset or angle at {key}"
-                            )
+                            raise ValueError(f"Unsupported polygon offset at {key}")
                         return native_path(spec["path"], pose), 2 * expand
                     w, h = (
                         spec["width"] * MIL + 2 * expand,

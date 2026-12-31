@@ -369,19 +369,17 @@ def _shape(pad: Pad, spec: dict, pose: Pose) -> None:
     kind = spec["padType"]
     pad.native_shape = kind
     if kind == "POLYGON":
-        if row_angle := pad._placed.row.get("padAngle", 0):
-            raise ValueError(f"Unsupported polygon angle {row_angle} at {pad.source}")
         from .fab.paths import bounds, native_path
+        from .footprint import rotate_point
 
         path = native_path(spec["path"], pose)
         x, y, u, v = bounds([path])
         pad.size_x, pad.size_y = u - x, v - y
         if not any(p.angle for p in path):
-            pad.custom_primitives.append(
-                PadCustomPrimitive(
-                    "gr_poly", [(p.x - pad.at_x, p.y - pad.at_y) for p in path]
-                )
-            )
+            # Custom primitives are pad-relative. The renderer applies at_angle.
+            angle = pose.rotation(pad._placed.row.get("padAngle", 0))
+            points = [rotate_point(p.x - pad.at_x, p.y - pad.at_y, angle) for p in path]
+            pad.custom_primitives.append(PadCustomPrimitive("gr_poly", points))
         return
     pad.size_x, pad.size_y = spec["width"] * MIL, spec["height"] * MIL
     if min(pad.size_x, pad.size_y) <= 0:
