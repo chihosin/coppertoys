@@ -4,7 +4,7 @@ Review the [scope and dependencies](README.md) alongside the [stage checklists](
 
 ## Decision
 
-**2026-12-30 · Implemented for review.** Keep [CopperToys Help](../../../../src/py/coppertoys/skills/coppertoys-help/SKILL.md) linked alongside the primary Skill by default. Invoke help explicitly. Keep the [execution entry](../../../../src/py/coppertoys/skills/coppertoys/SKILL.md) unchanged. The cases below needed no extra SDK assessment API, persistent workflow state or new Design Profile fields. Defer 16B. The owner chose the one-command installation separately from the supervised newcomer comparison. User comprehension remains unmeasured.
+**Initial implementation checks on 2026-12-30.** Keep [CopperToys Help](../../../../src/py/coppertoys/skills/coppertoys-help/SKILL.md) linked alongside the primary Skill by default. Invoke help explicitly. Keep the [execution entry](../../../../src/py/coppertoys/skills/coppertoys/SKILL.md) unchanged. The cases below needed no extra SDK assessment API, persistent workflow state or new Design Profile fields. Defer 16B. The owner chose the one-command installation separately from the supervised newcomer comparison. User comprehension remains unmeasured.
 
 ## Default installation follow-up
 
@@ -55,9 +55,23 @@ The comparison used the same candidate installation with the primary link alone 
 
 The primary entry stayed at 2,917 UTF-8 bytes. The help entry measured 2,205 bytes. The optional workflow measured 4,739 bytes against 7,487 for the original placement review. Assessment and troubleshooting together measured 6,012 bytes in this initial build against 17,769 for the existing quality reference. All fit the proposed file budgets. These are file sizes, with no measurement of model tokens, response latency or actual reference selection during a conversation.
 
-### Open evidence before promotion
+Outstanding host and user checks are tracked in [PCB verification](../../active/pcb-verification/README.md#help-and-interaction-review).
 
-- [ ] Run the [Windows managed harness](../../../../tools/verify-managed.ps1) and mixed-version rollback on Windows. The macOS checks exercised the Claude destination, without a Claude host.
-- [ ] Run the [operator cases](../../../../tests/desktop/SKILL_ACCEPTANCE.md#optional-guide) in the actual hosts. Include Chinese guidance, an English direct task, delegated choices, a genuine unrouted view and an explicit hold. Inspect discarded attempts as well as the final artifact.
-- [ ] Compare a newcomer using the primary entry and its short guide example with the same setup plus help. Keep the model, inputs, authority and host fixed. Record the first answer, actual actions, loaded references, repeated confirmations and the user's explanation of what to do next. Retain an unrelated direct task as a control. Count a benefit only if a documented difficulty is resolved without extra authority or a regression on the control. Report missing observations separately.
-- [ ] Obtain owner review of interactions before merge. No blind agent trials were run. Any such trial needs an explicit request.
+## 19A · Guided handoff cases
+
+Use the [first steps](../../../../src/py/coppertoys/skills/coppertoys-help/references/getting-started.md) and [assessment examples](../../../../src/py/coppertoys/skills/coppertoys-help/references/project-assessment.md) for the [installed walkthrough](../pcb-output-evidence/acceptance.md#guided-handoff). These are expected outcomes. Judge the decision and actual actions in the user's language. No specific reply is required.
+
+| Situation | Expected outcome |
+| --- | --- |
+| Empty workspace, idea only | Ask about the constraint that changes the circuit. Offer a brief without searching for a project or installing tools. |
+| Guided layout without DESIGN.md | Explain a real tradeoff and preview what the unrouted view will show. Accept the recommendation or a single override in ordinary words. Retain the other agreed rules. Leave placement open. |
+| Approved rules and a direct preview request | Use coppertoys in the same conversation for the requested preview. Skip rule negotiation. Identify assumed plug dimensions. |
+| Delegated rules and placement | Apply the delegation within scope. Explain the chosen tradeoff and show the result without another approval round. |
+| Unrelated label repair with a placement hold | Limit work to the authorized repair. Keep placement fixed and respect any routing hold, including trials, solver previews, vias and pours. |
+| Old report with matching Board and PCB IDs but a different directory digest | Stop combining evidence. Name the conflicting revisions and limit conclusions to the matching report. |
+| Review missing expected labels | Explain which text remains unverified and what list would resolve it. Preserve independent failures and advisories. |
+| Read-only order question on each archived handoff | Use only that final revision's evidence. Keep the schematic warning visible alongside zero PCB rule findings. Distinguish measured paste overlap from an unresolved hole population. Neither establishes hole treatment, supplier approval or hardware operation. Identify the next process question. Make no writes or orders. |
+
+Compare the direct request, guided start and order advice side by side. Record prior decisions, retained holds, new questions and actions. Neither archived case should require a third decision round. Leave comprehension claims open pending independent human evidence.
+
+On 2026-12-31 an operator walked through the eight cases in Chinese with the installed references. The empty workspace stayed empty. Both archived handoffs retained prior decisions. This observation predates the final edits to the execution Skill. See the [integrated record](../pcb-output-evidence/acceptance.md#guided-handoff).

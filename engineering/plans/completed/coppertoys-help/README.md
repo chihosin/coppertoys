@@ -1,10 +1,10 @@
 # An optional guide for CopperToys users
 
-**Implemented for review · 2026-12-30 · baseline `c5f5ce5` (Main 15.1).** Use `$coppertoys-help` for someone who has a schematic and wants to know what to do next, why it matters and what a good result looks like. It can also explain a single feature or help someone resume an existing board. Keep `$coppertoys` as the execution entry. Users can request a guided job in ordinary language and continue in the same conversation.
+**Implementation complete.** See the [acceptance record](acceptance.md) and [open host and user checks](../../active/pcb-verification/README.md#help-and-interaction-review). Use `$coppertoys-help` for someone who has a schematic and wants to know what to do next, why it matters and what a good result looks like. It can also explain a single feature or help someone resume an existing board. Keep `$coppertoys` as the execution entry. Users can request a guided job in ordinary language and continue in the same conversation.
 
-## Landing order and ownership
+## Implementation order and ownership
 
-Land 14A, 14B, 15A, 15B, then 16A. Only 14A starts from current main. After 14A, 14B and 15A can branch independently from that baseline. Neither needs the other's files. Integrate both before 15B. Each row links to its [acceptance checklist](stages.md). Every interaction change needs owner review before merge.
+The original plan put discovery first. Installation and workflow guidance shared that baseline. Resuming from saved evidence required both. Each row links to its [acceptance checklist](stages.md). Owner review of interactions remains open.
 
 | PR | Depends on | Change | Files in scope | Review |
 | --- | --- | --- | --- | --- |

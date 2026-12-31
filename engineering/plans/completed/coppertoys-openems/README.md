@@ -1,6 +1,6 @@
 # Integrate openEMS with CopperToys
 
-**Technical acceptance completed on 2026-12-23 for experimental use.** The seven stages passed their local checks and [performance budgets](evidence.md#performance-baselines). The operator [accepted all five review items](evidence.md#operator-review). The [first distribution plan](../../active/first-distribution/README.md) tracks packaging and publication separately.
+**Technical acceptance completed on 2026-12-23 for experimental use.** The seven stages passed their local checks and [performance budgets](evidence.md#performance-baselines). The operator [accepted all five review items](evidence.md#operator-review). The [first distribution plan](../first-distribution/README.md) tracks packaging and publication separately.
 
 The adapter extracts saved EasyEDA copper, launches a separately installed solver and inspects results offline. The [three finest RF grids with fixed contacts](evidence.md#rf-refinement-with-fixed-contact-sampling) passed. Other grids exceeded the limit. The Shield RF and USB studies remain exploratory. Only qualified reference structures were ranked. Assembled antenna performance, USB compliance and a preference between real board layouts are outside this acceptance.
 

@@ -76,7 +76,7 @@ Use `ctc parts fetch` or SDK `lib inspect` to query exact LCSC devices from the 
 
 An earlier native library check with JLCEDA Pro 4.1.128 returned one match for C21190 on a new digest-checked HALF_OFFLINE copy. The headless session was released and the initial sessions and directory digests were unchanged.
 
-The [v0.6.0 CLI checks](../../active/first-distribution/README.md#local-candidate-checks) used simulated native responses. A live query through the current `ctc parts fetch` command remains unverified.
+The [v0.6.0 CLI checks](../first-distribution/README.md#local-candidate-checks) used simulated native responses. A live query through the current `ctc parts fetch` command remains unverified.
 
 Use the [synthetic controls](../../../../packages/coppertoys_cruncher/tests/test_parts.py) for native identity matching, ambiguous and missing evidence, changed variants, swapped pads, multi-unit symbols, model-binding or transform differences, input integrity and unsafe outputs. Keep model fit and effective instance checks separate.
 

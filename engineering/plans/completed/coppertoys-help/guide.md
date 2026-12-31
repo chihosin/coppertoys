@@ -64,7 +64,7 @@ Use existing reports or the smallest relevant saved-file query. No fixed sequenc
 | Are rules settled? | `profiles.plan_pcb` or `ctc profile plan --explain` | Distinguish proposed intent, saved values, user consent and native readback. |
 | Can this candidate proceed? | `profiles.review_placement` with matching facts, full inventory, view and actual decision | Missing facts, stale evidence and a negative decision have different meanings. |
 | What does the board review cover? | `coppertoys pcb review --summary`, selected requirements and close-ups | Report requested checks, failures, advisories, gaps and sampling scope separately. |
-| What was independently verified? | `inspection.explain_check` for a supplied matching receipt and `inspection.summarize_delivery` for existing reports | A clean check covers its measured scope. SDK inspection of supported four-layer artwork does not enable the [blocked four-layer Cruncher export](../pcb-layout-delivery/verification.md). |
+| What was independently verified? | `inspection.explain_check` for a supplied matching receipt and `inspection.summarize_delivery` for existing reports | A clean check covers its measured scope. SDK inspection of supported four-layer artwork does not enable the [blocked four-layer Cruncher export](../../active/pcb-layout-delivery/verification.md). |
 | What changed? | Revision comparison and `inspection.change_impact` | Name affected evidence and rechecks. Keep prior receipts with the prior revision. |
 
 ### Observed control and expected explanation

@@ -62,3 +62,7 @@ The counts above were cross-checked against the recorded editor data. A separate
 - **Remaining desktop coverage.** The existing service, global mode and session inventory were unchanged. No foreign session or server was closed. Private startup, socket replacement and mode changes were simulated. The shared host cannot qualify a private cold start, an interrupted open already in flight or its timing. The live matrix records individual observations, not five-run startup distributions. Do not attribute a cause to the earlier blind trials or add recovery logic from these results.
 
 Resume with [matrix D](evidence.md#desktop-matrix-d) on an isolated host. If a failure recurs, preserve the first divergent operation and its control for review before any retry, wait or scheduling change. Private copies, local traces, wheel hashes and per-run measurements stay outside the repository.
+
+## Phase 18C follow-up
+
+Two archived open diagnostics replayed on both fixture paths. Each used one open, zero retries, zero additional diagnostics and zero foreign closes. Late sessions remained unclaimed. The shared host supplied successful borrowed application opens only. A separate client help timeout occurred before open and supplies no evidence of a command-space trigger. The isolated cold-start, overlap and cancellation matrix remains open. **9C stays deferred.** See the [phase 18C record](../pcb-verification/README.md#desktop-startup).
