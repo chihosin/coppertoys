@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { parse } from "parse5";
-import { pages } from "../content.config.mjs";
-import { base, site } from "../site.config.mjs";
+import { base, site, versions } from "../site.config.mjs";
 import { chapters } from "../src/components/motion/chapters.ts";
 import { installers } from "./release.mjs";
 
 const origin = site ?? "https://preview.invalid";
 const mount = base.slice(0, -1);
-const routes = ["/", "/examples/", "/examples/a7680c/replay/", "/examples/a7680c/motion/", ...pages.values()];
+const dist = process.env.DOCS_OUTPUT;
+assert.ok(dist && versions.length, "Run npm run build to verify the staged site");
 const ids = new Map();
 const links = [];
 for (const name of new Set(installers.map(item => item.asset))) {
-  assert.deepEqual(readFileSync("dist/" + name), readFileSync("public/" + name), name);
+  assert.deepEqual(readFileSync(dist + "/" + name), readFileSync("public/" + name), name);
 }
 
 function inspect(node, page, inNotes = false) {
@@ -20,6 +20,8 @@ function inspect(node, page, inNotes = false) {
   const { route } = page;
   if (attr.id) ids.get(route).add(attr.id);
   if (node.tagName === "html") assert.equal(attr.lang, page.zh ? "zh-CN" : "en", route);
+  if (attr["data-version"]) page.choices.push([attr["data-version"], attr.href, attr["aria-current"]]);
+  if (attr["data-code"]) page.commands.push(attr["data-code"]);
   if (attr.id === "switch-lang") page.other = attr.href;
   if (attr.rel === "canonical") page.canonical = attr.href;
   if (route === "/" || route === "/zh-cn/") {
@@ -43,13 +45,27 @@ function inspect(node, page, inNotes = false) {
   for (const child of node.content?.childNodes ?? node.childNodes ?? []) inspect(child, page, inNotes);
 }
 
-function inspectPage(route, zh, file, other) {
-  const html = readFileSync("dist" + file, "utf8");
-  const page = { route, zh, stages: [], beats: [], install: [] };
+function inspectPage(route, zh, other, version, article) {
+  const html = readFileSync(dist + route + (route.endsWith("/") ? "index.html" : ""), "utf8");
+  const page = { route, zh, stages: [], beats: [], install: [], choices: [], commands: [] };
   ids.set(route, new Set());
   inspect(parse(html), page);
   assert.equal(html.match(/<h1[ >]/g)?.length, 1, route);
   if (route === "/404.html") return;
+  if (article) {
+    assert.deepEqual(page.choices, versions.map(({ id, path, anchors }) => [
+      id, base + path + (zh ? "zh-cn/" : "") + (anchors[article] ? article.slice(1) : "docs/"),
+      id === version.id ? "page" : undefined,
+    ]), "Version links on " + route);
+    for (const anchor of version.anchors[article]) assert.ok(ids.get(route).has(anchor), route + "#" + anchor);
+    if (article === "/docs/start/") {
+      const [shell, windows, ...examples] = page.commands;
+      const main = version.id === "main";
+      assert.ok(shell.includes(main ? "--channel main" : "/download/" + version.id + "/install.sh"), route);
+      assert.ok(windows.includes(main ? "-Channel main" : "/download/" + version.id + "/install.ps1"), route);
+      assert.equal(examples.filter(line => line.includes("/" + version.id + "/examples/orbit.py")).length, 2, route);
+    }
+  }
   if (route === "/" || route === "/zh-cn/") {
     assert.deepEqual(page.install, installers.map(({platform, command}) => [platform, command]), route);
   }
@@ -63,17 +79,35 @@ function inspectPage(route, zh, file, other) {
   }
 }
 
-for (const route of routes) {
-  const chinese = "/zh-cn" + route;
-  inspectPage(route, false, route + "index.html", chinese);
-  inspectPage(chinese, true, chinese + "index.html", route);
-}
-inspectPage("/404.html", false, "/404.html");
+inspectPage("/404.html", false);
+for (const version of versions) {
+  const { path, anchors } = version;
+  const dir = dist + "/" + path;
+  const routes = ["/examples/", "/examples/a7680c/replay/", "/examples/a7680c/motion/", ...Object.keys(anchors)];
+  if (!path) routes.push("/");
+  const expected = [];
+  for (const route of routes) {
+    const english = "/" + path + route.slice(1);
+    const chinese = "/" + path + "zh-cn" + route;
+    const article = anchors[route] && route;
+    inspectPage(english, false, chinese, version, article);
+    inspectPage(chinese, true, english, version, article);
+    expected.push(site + mount + english, site + mount + chinese);
+  }
 
-for (const file of readdirSync("dist/_astro").filter(name => name.endsWith(".css"))) {
-  const css = readFileSync("dist/_astro/" + file, "utf8");
-  for (const [,url] of css.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
-    if (!url.startsWith("#")) links.push([file, new URL(url, origin + base + "_astro/" + file)]);
+  if (site) {
+    const sitemap = readFileSync(dir + "sitemap-0.xml", "utf8");
+    const found = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+    assert.deepEqual(found.sort(), expected.sort(), "Published page list for " + version.id);
+  }
+  const { languages } = JSON.parse(readFileSync(dir + "pagefind/pagefind-entry.json", "utf8"));
+  for (const code of ["en", "zh-cn"]) assert.equal(languages[code].page_count, Object.keys(anchors).length, code);
+
+  for (const file of readdirSync(dir + "_astro").filter(name => name.endsWith(".css"))) {
+    const css = readFileSync(dir + "_astro/" + file, "utf8");
+    for (const [,url] of css.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+      if (!url.startsWith("#")) links.push([file, new URL(url, origin + base + path + "_astro/" + file)]);
+    }
   }
 }
 
@@ -85,22 +119,14 @@ for (const [from, { origin: host, pathname, hash }] of links) {
     assert.ok(ids.has(target), from + " links to missing " + target);
     if (hash) assert.ok(ids.get(target).has(decodeURIComponent(hash.slice(1))), from + " links to missing " + target + hash);
   } else {
-    assert.ok(statSync("dist" + target).isFile(), from + " has missing asset " + target);
+    assert.ok(statSync(dist + target).isFile(), from + " has missing asset " + target);
   }
 }
 
-if (site) {
-  const sitemap = readFileSync("dist/sitemap-0.xml", "utf8");
-  const found = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
-  const expected = [...ids.keys()].filter(route => route !== "/404.html").map(route => site + mount + route);
-  assert.deepEqual(found.sort(), expected.sort(), "Published page list");
-}
-const { languages } = JSON.parse(readFileSync("dist/pagefind/pagefind-entry.json", "utf8"));
-for (const code of ["en", "zh-cn"]) assert.equal(languages[code].page_count, pages.size, code);
-assert.ok(readFileSync("dist/generated/font-licenses.txt", "utf8").includes(
+assert.ok(readFileSync(dist + "/generated/font-licenses.txt", "utf8").includes(
   readFileSync("src/styles/LICENSE-fusion-pixel.txt", "utf8")));
-const licenses = readFileSync("dist/generated/licenses.txt", "utf8");
+const licenses = readFileSync(dist + "/generated/licenses.txt", "utf8");
 assert.ok(licenses.includes(readFileSync("../LICENSE", "utf8")));
-assert.ok(licenses.includes(readFileSync("dist/generated/font-licenses.txt", "utf8")));
+assert.ok(licenses.includes(readFileSync(dist + "/generated/font-licenses.txt", "utf8")));
 assert.ok(licenses.includes(readFileSync("node_modules/@lucide/astro/LICENSE", "utf8")));
-console.log("Verified %d pages at %s, %d references and both search indexes.", ids.size, base, links.length);
+console.log("Verified %d pages at %s, %d references and bilingual search for %d versions.", ids.size, base, links.length, versions.length);

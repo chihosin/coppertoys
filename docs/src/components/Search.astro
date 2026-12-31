@@ -6,6 +6,7 @@ import Cpu from "@lucide/astro/icons/cpu";
 import Activity from "@lucide/astro/icons/activity";
 import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
 import "../styles/search.css";
+import { hasPage } from "../../site.config.mjs";
 
 interface Props { zh: boolean; prefix: string }
 const { zh, prefix } = Astro.props;
@@ -14,7 +15,7 @@ const links = [
   { icon: Terminal, label: "SDK / CLI", path: "/docs/reference/" },
   { icon: Cpu, label: zh ? "A7680C 扩展板" : "A7680C Shield", path: "/examples/a7680c/" },
   { icon: Activity, label: zh ? "射频与热仿真" : "RF & thermal", path: "/docs/simulation/" },
-];
+].filter(({ path }) => hasPage(path));
 ---
 
 <Search />

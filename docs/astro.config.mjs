@@ -1,13 +1,13 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import { satteri } from "@astrojs/markdown-satteri";
-import { site, base } from "./site.config.mjs";
+import { site, base, current, hasPage } from "./site.config.mjs";
 import { groups } from "./content.config.mjs";
 
 export default defineConfig({
   output: "static",
   site,
-  base,
+  base: base + (current?.path ?? ""),
   trailingSlash: "always",
   markdown: { processor: satteri({ features: { headingAttributes: true } }) },
   vite: { build: { assetsInlineLimit: 0 } },
@@ -30,10 +30,10 @@ export default defineConfig({
       },
       sidebar: groups.map(({ label, zh, pages }) => ({
         label, translations: { "zh-CN": zh },
-        items: pages.map(([, link, label, chinese]) => ({
+        items: pages.filter(([, route]) => hasPage(route)).map(([, link, label, chinese]) => ({
           link, label, translations: { "zh-CN": chinese },
         })),
-      })),
+      })).filter(group => group.items.length),
     }),
   ],
 });

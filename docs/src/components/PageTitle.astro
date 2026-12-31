@@ -1,5 +1,6 @@
 ---
 import PageTitle from "@astrojs/starlight/components/PageTitle.astro";
+import VersionMenu from "./VersionMenu.astro";
 import OrbitTrace from "./OrbitTrace.astro";
 import Showcase from "./motion/Showcase.astro";
 import SceneNotes from "./motion/SceneNotes.astro";
@@ -8,7 +9,7 @@ import { pageLocation } from "../paths";
 const { zh, route } = pageLocation(Astro.url.pathname);
 const landing = Astro.locals.starlightRoute.entry.data.template === "splash";
 ---
-{!landing && <PageTitle />}
+{!landing && <><VersionMenu /><PageTitle /></>}
 {route === "/examples/a7680c/" && (
   <div class="case-preview">
     <Showcase zh={zh} article />

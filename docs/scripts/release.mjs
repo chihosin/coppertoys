@@ -1,14 +1,19 @@
 import { readFileSync } from "node:fs";
 import { repository } from "../content.config.mjs";
 
-const log = readFileSync("../CHANGELOG.md", "utf8");
-const release = log.match(/^## \[(v\d+\.\d+\.\d+)\]\(([^)]+)\)/m);
-if (!release || release[2] !== repository + "/releases/tag/" + release[1]) {
-  throw Error("Missing stable release entry in CHANGELOG.md");
+function changelogTag() {
+  const log = readFileSync("../CHANGELOG.md", "utf8");
+  const release = log.match(/^## \[(v\d+\.\d+\.\d+)\]\(([^)]+)\)/m);
+  if (!release || release[2] !== repository + "/releases/tag/" + release[1]) {
+    throw Error("Missing stable release entry in CHANGELOG.md");
+  }
+  return release[1];
 }
-export const [, releaseTag, releaseURL] = release;
 
-export const orbitSource = repository + "/blob/" + releaseTag + "/examples/orbit.py";
+export const releaseTag = process.env.STABLE_TAG ?? changelogTag();
+export const releaseURL = repository + "/releases/tag/" + releaseTag;
+
+export const orbitSource = repository + "/blob/" + (process.env.DOCS_ID ?? releaseTag) + "/examples/orbit.py";
 
 const guide = readFileSync("guides/start.md", "utf8");
 const installOrigin = "https://coppertoys.chihosin.ink";

@@ -23,6 +23,8 @@ on:
       - README.md
       - CHANGELOG.md
       - .github/workflows/pages.yml
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       publish:
@@ -42,15 +44,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  refresh:
+    # Keep Pages deployments on main when a release is published from a tag.
+    if: github.repository == 'chihosin/coppertoys' && github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Refresh documentation from main after stable publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f publish=true
+
   build:
     if: >-
-      github.event_name != 'workflow_run' ||
+      github.event_name != 'release' &&
+      (github.event_name != 'workflow_run' ||
       (github.repository == 'chihosin/coppertoys' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        ((github.event.workflow_run.path == '.github/workflows/main-builds.yml' && github.event.workflow_run.event == 'workflow_run') ||
         (github.event.workflow_run.path == '.github/workflows/nightly-builds.yml' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'))) &&
        github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.conclusion == 'success')
+       github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     outputs:
       main_index_sha256: ${{ steps.indices.outputs.main }}
@@ -65,6 +80,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -77,10 +93,26 @@ jobs:
         id: pages
         if: &publish github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.publish))
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Resolve published stable documentation versions
+        if: *publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stable=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$stable" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | paste -sd ' ' -)
+          echo "STABLE_TAG=$stable" >> "$GITHUB_ENV"
+          echo "STABLE_TAGS=$tags" >> "$GITHUB_ENV"
       - name: Build and check the published paths
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
-        run: npm run build
+        run: |
+          if [[ "${SITE_URL%/}" == http://coppertoys.chihosin.ink ]]; then
+            export SITE_URL=https://coppertoys.chihosin.ink/
+          fi
+          npm run build
       - name: Include the published development indices
         if: *publish
         id: indices

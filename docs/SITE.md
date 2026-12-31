@@ -12,9 +12,23 @@ npm run preview
 
 Open the local URL printed by Astro. The English site starts at `/` and Simplified Chinese at `/zh-cn/`. The navigation links to `docs/` and `examples/` under each language root. Use `npm run dev` for layout work. Pagefind needs a production build. Run `npm run prepare:content` again after changing articles or translations during development.
 
+## Documentation versions
+
+Production uses the GitHub Latest stable release at the original URLs, including `/docs/` and `/zh-cn/docs/`. Development follows the checked-out branch at `/versions/main/`. Earlier stable releases use `/versions/<tag>/`. The product homepage and short installers are shared. Each edition has its own guides, example articles, images, search index and sitemap. The version menu preserves the language and shared heading IDs. It drops a missing heading and falls back to the localized overview for a missing page.
+
+[The build](scripts/build.mjs) reads the registered Markdown, translation catalogs and images from each Git tag, using the current theme, renderer and dependencies throughout. Keep historical routes and images registered in [the content map](content.config.mjs) when adding articles. The build omits new articles from older editions. Check the generated links after changes to shared navigation or interactive examples.
+
+Local builds use numeric release tags in descending version order. A checkout without tags previews development alone. To reproduce production locally, fetch the tags and pass the complete list of published stable tags as a space-separated `STABLE_TAGS` value and the GitHub Latest tag as `STABLE_TAG`. For example, to build the first stable release alongside development, run the following command.
+
+```sh
+STABLE_TAGS=v0.6.0 STABLE_TAG=v0.6.0 npm run build
+```
+
+Use `npm run preview` to test switching and search. The dev server renders the working tree alone. The build validates all editions together before replacing `dist/`.
+
 ## GitHub Pages
 
-The [Documentation site workflow](../.github/workflows/pages.yml) automatically publishes a push to `main` when it changes the site sources, assets, articles, build configuration, release changelog or workflow itself. Keep the push paths in sync with [the article and asset lists](content.config.mjs). Successful Main build publication also triggers a deployment. Pull requests run checks only.
+The [Documentation site workflow](../.github/workflows/pages.yml) automatically publishes a push to `main` when it changes the site sources, assets, articles, build configuration, release changelog or workflow itself. Keep the push paths in sync with [the article and asset lists](content.config.mjs). Successful Main and Nightly builds also trigger deployments. Publishing a stable release requests a new deployment from `main`. The workflow queries GitHub Latest and all published stable releases, excluding drafts and prereleases. Pull requests run checks only.
 
 Keep **Settings → Pages → Build and deployment → Source** set to **GitHub Actions**. After the checks pass, the workflow uses the configured Pages URL and deploys only `docs/dist/` to the `github-pages` environment. To republish manually, open **Actions → Documentation site → Run workflow**, select `main` and enable **Publish the verified site from main to GitHub Pages**.
 
@@ -34,8 +48,8 @@ Open `/coppertoys/` or `/coppertoys/zh-cn/` on the preview server. Keep the same
 
 - [site.config.mjs](site.config.mjs) splits the public URL into the canonical origin and a mount path. Astro and Starlight prefix their own generated routes. Use [paths.ts](src/paths.ts) for custom navigation, shared assets and language switches. Markdown uses the same mount via [prepare.mjs](scripts/prepare.mjs).
 - [Home](src/components/Home.astro) and [Examples](src/components/Examples.astro) share the [landing layout](src/components/Landing.astro). [PageTitle](src/components/PageTitle.astro) mounts the interactive examples above the long articles. Starlight renders and indexes the articles in both languages.
-- [release.mjs](scripts/release.mjs) reads the first stable release entry in the [changelog](../CHANGELOG.md) and takes installer commands from [the installation guide](guides/start.md). On a release, align the tag, both Orbit downloads, the README and the Chinese catalog. Identify Main-only functionality explicitly.
-- The homepage previews the short commands for `https://coppertoys.chihosin.ink/` locally. Both READMEs use the same short commands. The production homepage uses them only at that exact root URL. Other deployments and the installation guide use direct GitHub release URLs. [install.sh](public/install.sh) and [install.ps1](public/install.ps1) forward to the latest stable installers. After configuring the Pages domain and HTTPS, compare both root URLs against these files before announcing the short commands.
+- [release.mjs](scripts/release.mjs) uses the selected stable tag, falling back to the [changelog](../CHANGELOG.md) for local development, and takes homepage installer commands from [the installation guide](guides/start.md). On a release, align the tag, both Orbit downloads, the README and the Chinese catalog. Identify Main-only functionality explicitly.
+- The homepage previews the short commands for `https://coppertoys.chihosin.ink/` locally. Both READMEs use the same short commands. Stable installation guides pin the release assets to their tag. Development guides select the Main channel through the latest installer. The Orbit downloads follow the documentation revision. [install.sh](public/install.sh) and [install.ps1](public/install.ps1) forward to the latest stable installers. After configuring the Pages domain and HTTPS, compare both root URLs against these files before announcing the short commands.
 - [check-output.mjs](scripts/check-output.mjs) verifies both language trees, language switches, anchors, CSS and SVG resources, deferred maps, search counts, the replay chapters and the published sitemap. Keep generated pages, copied assets, dependencies and build output out of Git.
 
 ## Adding or changing an article
