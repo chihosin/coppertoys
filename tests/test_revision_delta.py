@@ -316,3 +316,69 @@ def test_saved_fork_with_tombstone_ignores_inactive_records(tmp_path):
     file.write_bytes(file.read_bytes() + b'{"type":"FUTURE","id":"future"}||\r\n')
     design = EasyEDADesign.from_file(path)
     assert design.compare_revision(design.fork())["changes"] == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["board", "pcb", "duplicate", "old_digest", "disk", "memory", "stream", "type"],
+)
+def test_saved_route_identity_rejects_wrong_or_ambiguous_revisions(tmp_path, change):
+    from coppertoys.route_checks import compare_saved_routes
+    from test_route_checks import segment
+
+    before = board(tmp_path / "before")
+    preview = EasyEDADesign.from_file(before.manifest).preview()
+    route = row("LINE", "same", **segment())
+    saved = board(tmp_path / "saved", route, route if change == "duplicate" else "")
+    if change == "board":
+        replace(saved.manifest, b'"B"', b'"other-board"')
+        saved = Project.read(saved.manifest)
+    elif change == "pcb":
+        replace(saved.manifest, b'"P"', b'"other-pcb"')
+        replace(saved.manifest.parent / "b.epcb2", b'"P"', b'"other-pcb"')
+        saved = Project.read(saved.manifest)
+    elif change == "old_digest":
+        preview["baseline"] = saved.digest
+    elif change == "disk":
+        (before.manifest.parent / "extra").touch()
+    elif change == "memory":
+        saved.board().pcb.of("LINE")[0].body["width"] = 50
+    elif change == "type":
+        saved.board().pcb.of("LINE")[0].body["layerId"] = True
+    elif change == "stream":
+        before.streams["b.epcb2"].lines[-1] = b"\n"
+    with pytest.raises(ValueError):
+        compare_saved_routes(before, saved, preview=preview)
+
+
+def test_schematic_edit_cannot_pass_as_unchanged_route_preview(tmp_path):
+    from coppertoys.route_checks import compare_saved_routes
+
+    before = Project.read(fixture(tmp_path))
+    with EasyEDADesign.from_file(before.manifest) as design:
+        design.top_schematic.sheets[0].upsert_property("Note", "review")
+        result = compare_saved_routes(before, before, preview=design.preview())
+    assert result["status"] == "unsupported" and "schematic_actions" in result["reason"]
+
+
+@pytest.mark.parametrize("field", ["uuid", "project_uuid", "projectId"])
+@pytest.mark.parametrize("profile", [False, True])
+def test_matching_routes_on_unrelated_projects_are_rejected(tmp_path, field, profile):
+    from coppertoys.route_checks import compare_saved_routes
+    from test_route_checks import segment, trace_preview
+
+    def project(name, *rows):
+        path = board(tmp_path / name, *rows).manifest
+        data = json.loads(path.read_text())
+        target = data["profile"] if profile else data
+        target[field] = name
+        path.write_text(compact(data))
+        return Project.read(path)
+
+    before = project("before")
+    saved = project("saved", row("LINE", "l", **segment()))
+    preview = trace_preview(before)
+    with pytest.raises(ValueError):
+        compare(before.manifest, saved.manifest)
+    with pytest.raises(ValueError):
+        compare_saved_routes(before, saved, preview=preview)

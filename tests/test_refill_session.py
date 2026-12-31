@@ -186,3 +186,75 @@ def test_old_positive_cannot_override_current_copper(field, monkeypatch):
     del clean[field]
     with pytest.raises(ValueError, match="receipt.*" + field):
         native.require_copper(project, proof)
+
+
+def test_saved_routes_keep_native_findings_separate(tmp_path):
+    from coppertoys.route_checks import compare_saved_routes
+    from test_pcb import row
+    from test_route_checks import segment, trace_preview
+
+    before = board(tmp_path / "before")
+    preview = trace_preview(before)
+    split = board(
+        tmp_path / "split",
+        row("LINE", "one", **segment(0, 40)),
+        row("LINE", "two", **segment(40, 100)),
+    )
+    exact = board(tmp_path / "exact", row("LINE", "new", **segment()))
+    check = tmp_path / "check.json"
+
+    def receipt(project, count, disconnected, session="second"):
+        check.write_text(
+            json.dumps(
+                native.seal(
+                    {
+                        "schema": "native-check/2",
+                        "files": project.files,
+                        "report": {
+                            "board": "A",
+                            "pcb": "P",
+                            "sheets": {},
+                            "project_sha256": project.digest,
+                            "session": session,
+                            "project": "local",
+                            "drc": {"totalCount": count},
+                        },
+                        "summary": {
+                            "status": "failed" if count else "passed",
+                            "pcb_drc": count,
+                            "geometry": {"disconnected": disconnected},
+                        },
+                    }
+                )
+            )
+        )
+
+    receipt(split, 0, {})
+    result = compare_saved_routes(
+        before,
+        split,
+        preview=preview,
+        reopened=check,
+        saved_session="first",
+        reopened_session="second",
+    )
+    assert result["status"] == "failed"
+    assert result["lines"] == {"expected": 1, "saved": 2, "missing": 1, "extra": 2}
+    assert result["disconnected_nets"] == result["reopen"]["pcb_drc"] == 0
+    with pytest.raises(ValueError):
+        compare_saved_routes(before, exact, preview=preview, reopened=check)
+    receipt(exact, 2, {"D-": [["A.1"], ["B.2"]]})
+    result = compare_saved_routes(before, exact, preview=preview, reopened=check)
+    assert result["status"] == "passed" and result["changed_nets"] == 0
+    assert result["reopen"]["status"] == "failed" and result["reopen"]["pcb_drc"] == 2
+    assert result["disconnected_nets"] == 1 and result["reopen"]["disconnected"] == [
+        "D-"
+    ]
+    for options in [{"saved_session": "second"}, {"reopened_session": "other"}]:
+        with pytest.raises(ValueError):
+            compare_saved_routes(
+                before, exact, preview=preview, reopened=check, **options
+            )
+    receipt(exact, 0, {}, session="")
+    with pytest.raises(ValueError):
+        compare_saved_routes(before, exact, preview=preview, reopened=check)

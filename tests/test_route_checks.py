@@ -1,9 +1,10 @@
 from copy import deepcopy
 
 import pytest
-from coppertoys import EasyEDAError
+from coppertoys import EasyEDADesign, EasyEDAError, Project
 from coppertoys.dangling import scan_dangling
-from coppertoys.route_checks import verify_route
+from coppertoys.route_checks import compare_saved_routes, verify_route
+from test_pcb import board, row
 
 
 def line(net, start, end, layer=1):
@@ -255,3 +256,367 @@ def test_scanner_matches_tip_on_two_layer_tee_and_flags_unsupported_stack(split,
     result = scan_dangling(board)
     assert result["status"] == "partial"
     assert result["unsupported"]["copper_layers"] == [1, 15, 16, 2]
+
+
+def segment(start=0, end=100, **overrides):
+    return {
+        "netName": "D+",
+        "layerId": 1,
+        "width": 10,
+        "startX": start,
+        "endX": end,
+        "startY": 0,
+        "endY": 0,
+        **overrides,
+    }
+
+
+def trace_preview(project):
+    with EasyEDADesign.from_file(project.manifest) as design:
+        design.pcb.authorize(nets=["D+"])
+        design.pcb.trace("D+", "F.Cu", 0.254, [(0, 0), (2.54, 0)])
+        return design.preview()
+
+
+def test_compare_partial_edit_carries_existing_routes_and_duplicates(tmp_path):
+    keep = row("LINE", "stay", **segment(netName="D-"))
+    before = board(tmp_path / "before", keep, row("LINE", "old", **segment()))
+    preview = trace_preview(before)
+    reverse = row("LINE", "other", **segment(100, 0))
+    saved = board(tmp_path / "saved", keep, reverse)
+    result = compare_saved_routes(before, saved, preview=preview)
+    assert result["status"] == "failed"
+    assert result["lines"] == {"expected": 3, "saved": 2, "missing": 1, "extra": 0}
+    assert result["nets"] == ["D+"]
+    assert result["disconnected_nets"] is result["reopen"] is None
+    assert result["examples"][0]["ends"] == [[0, 0], [100, 0]]
+    saved = board(tmp_path / "both", keep, reverse, row("LINE", "third", **segment()))
+    assert compare_saved_routes(before, saved, preview=preview)["status"] == "passed"
+    saved = board(tmp_path / "without_keep", reverse, row("LINE", "third", **segment()))
+    result = compare_saved_routes(before, saved, preview=preview, examples=0)
+    assert result["nets"] == ["D-"] and result["examples"] == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"endY": 1},
+        {"startX": -1},
+        {"layerId": 2},
+        {"width": 12},
+        {"netName": "D-"},
+    ],
+)
+def test_compare_equal_counts_require_equal_geometry(tmp_path, change):
+    before = board(tmp_path / "before")
+    saved = board(tmp_path / "saved", row("LINE", "em1", **segment(**change)))
+    result = compare_saved_routes(before, saved, preview=trace_preview(before))
+    assert result["lines"] == {"expected": 1, "saved": 1, "missing": 1, "extra": 1}
+    assert result["status"] == "failed"
+    assert [x["difference"] for x in result["examples"]] == ["missing", "extra"]
+    assert result["changed_nets"] == (2 if "netName" in change else 1)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"holeDiameter": 8},
+        {"viaDiameter": 21},
+        {"centerX": 8},
+        {"netName": "D-"},
+        {"endLayerId": 15},
+        {"viaType": "BLIND"},
+        {"unusedInnerLayers": [15]},
+        {"unusedInnerLayers": False},
+    ],
+)
+def test_compare_via_dimensions_and_span(tmp_path, change):
+    via = {
+        "netName": "D+",
+        "viaDiameter": 20,
+        "holeDiameter": 10,
+        "centerX": 0,
+        "centerY": 2,
+        "viaType": "NORMAL",
+    }
+    before = board(tmp_path / "before", row("VIA", "v", **via))
+    saved = board(tmp_path / "saved", row("VIA", "copy", **(via | change)))
+    preview = EasyEDADesign.from_file(before.manifest).preview()
+    result = compare_saved_routes(before, saved, preview=preview)
+    if "endLayerId" in change or "viaType" in change or "unusedInnerLayers" in change:
+        assert result["status"] == "unsupported" and result["reason"]
+    else:
+        assert result["status"] == "failed"
+        assert result["vias"] == {"expected": 1, "saved": 1, "missing": 1, "extra": 1}
+        assert result["examples"][0]["Layers"] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "end,status",
+    [(100.000049999, "passed"), (100.00005, "unsupported"), (100.000050001, "failed")],
+)
+def test_explicit_input_grid_preserves_raw_discrepancy(tmp_path, end, status):
+    before = board(tmp_path / "before")
+    saved = board(tmp_path / "saved", row("LINE", "new", **segment()))
+    preview = trace_preview(before)
+    preview["actions"][0]["value"]["endX"] = end
+    strict = compare_saved_routes(before, saved, preview=preview)
+    assert strict["status"] == "failed"
+    adapted = compare_saved_routes(
+        before, saved, preview=preview, input_grid_mil=0.0001
+    )
+    assert adapted["status"] == status
+    assert adapted["raw"]["lines"] == strict["lines"]
+    assert preview["actions"][0]["value"]["endX"] == end
+
+
+def test_grid_cannot_round_unchanged_or_saved_rows_or_hide_collisions(tmp_path):
+    before = board(tmp_path / "before", row("LINE", "old", **segment(end=100.00001)))
+    saved = board(tmp_path / "saved", row("LINE", "new", **segment()))
+    unchanged = EasyEDADesign.from_file(before.manifest).preview()
+    for a, b in [(before, saved), (saved, before)]:
+        result = compare_saved_routes(
+            a, b, preview=dict(unchanged, baseline=a.digest), input_grid_mil=0.0001
+        )
+        assert result["status"] == "failed"
+    preview = trace_preview(saved)
+    preview["actions"][0]["value"]["endX"] = 100.00002
+    result = compare_saved_routes(saved, saved, preview=preview, input_grid_mil=0.0001)
+    assert result["status"] == "unsupported" and "collision" in result["reason"]
+
+
+def test_compare_replacements_removals_and_stale_expected_values(tmp_path):
+    from coppertoys.eprj3 import compact
+
+    before = board(
+        tmp_path / "before",
+        row("LINE", "old", **segment()),
+        row("LINE", "remove", **segment(100, 200)),
+    )
+    saved = board(tmp_path / "saved", row("LINE", "new", **segment(0, 200)))
+    old, removed = before.board().pcb.of("LINE")
+    preview = {
+        "baseline": before.digest,
+        "status": "planned",
+        "actions": [
+            dict(old.location(), expected=deepcopy(old.body), value=segment(0, 200)),
+            dict(removed.location(), expected=removed.body, value=None),
+        ],
+    }
+
+    def serialized():
+        return compact(
+            [
+                preview,
+                before.streams["b.epcb2"].documents(),
+                saved.streams["b.epcb2"].documents(),
+            ]
+        )
+
+    original = serialized()
+    assert compare_saved_routes(before, saved, preview=preview)["status"] == "passed"
+    assert serialized() == original
+    no_edit = EasyEDADesign.from_file(before.manifest).preview()
+    merged = compare_saved_routes(before, saved, preview=no_edit)
+    assert merged["lines"] == {"expected": 2, "saved": 1, "missing": 2, "extra": 1}
+    preview["actions"][0]["expected"]["width"] = 11
+    with pytest.raises(ValueError):
+        compare_saved_routes(before, saved, preview=preview)
+
+
+def test_compare_limits_scope_and_checks_source_addresses(tmp_path):
+    before = board(tmp_path / "before")
+    preview = trace_preview(before)
+    (action,) = preview["actions"]
+    for target in ["path", "document", "expected"]:
+        with pytest.raises(ValueError):
+            compare_saved_routes(
+                before,
+                before,
+                preview=dict(preview, actions=[dict(action, **{target: "stale"})]),
+            )
+    with pytest.raises(ValueError):
+        compare_saved_routes(
+            before, before, preview=dict(preview, actions=[action, action])
+        )
+    for options in [
+        {"actions": [dict(action, type="ARC")]},
+        {"project_actions": [{}]},
+        {"schematic_actions": [{}]},
+        {"actions": [dict(action, value=segment(layerId=3))]},
+    ]:
+        result = compare_saved_routes(before, before, preview=preview | options)
+        assert result["status"] == "unsupported"
+    with pytest.raises(ValueError):
+        compare_saved_routes(before, before, preview=preview, input_grid_mil=0)
+    with pytest.raises(ValueError):
+        compare_saved_routes(before, before, preview=preview, examples=-1)
+
+
+def test_input_grid_uses_the_generator_step_and_binds_the_whole_preview(tmp_path):
+    import hashlib
+    import json
+
+    before = board(tmp_path / "before")
+    saved = board(tmp_path / "saved", row("LINE", "new", **segment()))
+    preview = trace_preview(before)
+    preview["actions"][0]["value"]["endX"] = 99.91
+    encoded = json.dumps(preview, sort_keys=True, separators=(",", ":")).encode()
+    delta = compare_saved_routes(before, saved, preview=preview, input_grid_mil=0.25)
+    assert delta["status"] == "passed"
+    assert delta["preview_sha256"] == hashlib.sha256(encoded).hexdigest()
+    assert delta["raw"]["lines"]["missing"] == 1
+    assert json.loads(encoded) == preview
+    preview["actions"][0]["value"]["endX"] = 0.01
+    delta = compare_saved_routes(before, saved, preview=preview, input_grid_mil=0.25)
+    assert delta["status"] == "unsupported" and "collapses" in delta["reason"]
+
+
+def test_route_comparison_rejects_real_non_route_previews(tmp_path):
+    before = board(tmp_path / "before")
+    with EasyEDADesign.from_file(before.manifest) as design:
+        design.project.set_text_variable("Title", "Trial")
+        delta = compare_saved_routes(before, before, preview=design.preview())
+        assert delta["status"] == "unsupported" and "project_actions" in delta["reason"]
+    with EasyEDADesign.from_file(before.manifest) as design:
+        design.pcb.footprints[0].upsert_property("Note", "new")
+        delta = compare_saved_routes(before, before, preview=design.preview())
+        assert delta["status"] == "unsupported" and "ATTR" in delta["reason"]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "angle", "status"),
+    [
+        (0, 100, 90, "passed"),
+        (100, 0, -90, "passed"),
+        (0, 100, -90, "failed"),
+        (0, 100, -270, "failed"),
+        (0, 100, 89.9999, "failed"),
+        (0, 100, 360, "unsupported"),
+    ],
+)
+def test_saved_arc_orientation_and_precision(tmp_path, start, end, angle, status):
+    def arc(a, b, sweep):
+        return row("ARC", "curve", **segment(a, b, angle=sweep, arcType="DOT"))
+
+    before = board(tmp_path / "before", arc(0, 100, 90))
+    saved = board(tmp_path / "saved", arc(start, end, angle))
+    preview = {"baseline": before.digest, "status": "no_changes", "actions": []}
+    assert "arcs" not in compare_saved_routes(before, saved, preview=preview)
+    result = compare_saved_routes(
+        before, saved, preview=preview, include_arcs=True, input_grid_mil=1
+    )
+    assert result["status"] == status
+    if status == "failed":
+        assert result["arcs"]["missing"] == result["arcs"]["extra"] == 1
+
+
+def test_added_arc_grid_multiplicity_and_unsupported_encoding(tmp_path):
+    before = board(tmp_path / "base")
+    preview = trace_preview(before)
+    (a,) = preview["actions"]
+    a.update(type="ARC", value=segment(0, 100.001, angle=90.001, arcType="DOT"))
+
+    def compare(folder, **body):
+        saved = board(tmp_path / folder, row("ARC", "c", **body))
+        return compare_saved_routes(
+            before, saved, preview=preview, include_arcs=True, input_grid_mil=0.1
+        )
+
+    assert (
+        compare("a", **segment(100, 0, angle=-90.001, arcType="DOT"))["status"]
+        == "passed"
+    )
+    assert compare("b", **segment(angle=90, arcType="DOT"))["status"] == "failed"
+    assert (
+        compare("c", **segment(angle=90, arcType="CENTER"))["status"] == "unsupported"
+    )
+    assert (
+        compare_saved_routes(before, before, preview=preview)["status"] == "unsupported"
+    )
+    preview["actions"].append(dict(a, id="second"))
+    assert compare("d", **segment(angle=90.001, arcType="DOT"))["arcs"]["missing"] == 1
+
+
+def test_changed_arc_precision_is_not_an_input_grid(tmp_path):
+    source = segment(0, 100.04, angle=-86.5742, arcType="DOT")
+    before = board(
+        tmp_path / "before",
+        row("ARC", "a", **source),
+        row("ARC", "b", **dict(source, layerId=2)),
+    )
+    edit, remove = before.board().pcb.of("ARC")
+    target = dict(source, width=9.6)
+    preview = {
+        "baseline": before.digest,
+        "status": "planned",
+        "actions": [
+            dict(edit.location(), expected=edit.body, value=target),
+            dict(remove.location(), expected=remove.body, value=None),
+        ],
+    }
+
+    def compare(name, **changes):
+        saved = board(tmp_path / name, row("ARC", "out", **(target | changes)))
+        return compare_saved_routes(
+            before, saved, preview=preview, include_arcs=True, input_grid_mil=0.1
+        )
+
+    assert compare("exact")["status"] == "passed"
+    for name, change in (
+        ("endpoint", {"endX": 100}),
+        ("sweep", {"angle": -86.6}),
+        ("width", {"width": 10}),
+        ("layer", {"layerId": 2}),
+        ("net", {"netName": "D-"}),
+    ):
+        result = compare(name, **change)
+        assert result["status"] == "failed"
+        assert (
+            result["arcs"]
+            == result["raw"]["arcs"]
+            == {"expected": 1, "saved": 1, "missing": 1, "extra": 1}
+        )
+    preview["actions"][0]["expected"] = {}
+    with pytest.raises(ValueError, match="Stale"):
+        compare("stale")
+
+
+@pytest.mark.parametrize("layer", [-1, 999])
+def test_unknown_saved_layer_cannot_look_like_an_empty_delta(tmp_path, layer):
+    before = board(tmp_path / "before")
+    after = board(tmp_path / "after", row("LINE", "unknown", **segment(layerId=layer)))
+    preview = {"baseline": before.digest, "status": "no_changes", "actions": []}
+    result = compare_saved_routes(before, after, preview=preview)
+    assert result["status"] == "unsupported"
+    graphic = board(tmp_path / "silk", row("LINE", "label", **segment(layerId=3)))
+    assert compare_saved_routes(before, graphic, preview=preview)["status"] == "passed"
+
+
+def test_degenerate_line_does_not_pass_as_supported_geometry(tmp_path):
+    before = board(tmp_path / "before")
+    after = board(tmp_path / "after", row("LINE", "dot", **segment(end=0)))
+    preview = trace_preview(before)
+    preview["actions"][0]["value"]["endX"] = 0
+    result = compare_saved_routes(before, after, preview=preview)
+    assert result["status"] == "unsupported"
+
+
+def test_disabled_outer_layers_cannot_pass_as_legacy_two_layer_stack(tmp_path):
+    from test_circuit_requirements import circuit
+
+    def project(folder, enabled):
+        return Project.read(
+            circuit(
+                tmp_path / folder,
+                row("LAYER", (1,), layerType="TOP", use=enabled),
+                row("LAYER", (2,), layerType="BOTTOM", use=enabled),
+            )
+        )
+
+    before = project("before", True)
+    saved = project("saved", False)
+    preview = EasyEDADesign.from_file(before.manifest).preview()
+    assert compare_saved_routes(before, before, preview=preview)["status"] == "passed"
+    result = compare_saved_routes(before, saved, preview=preview)
+    assert result["status"] == "unsupported"

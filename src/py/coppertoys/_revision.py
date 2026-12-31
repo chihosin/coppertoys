@@ -409,25 +409,32 @@ def _terminals(project, proof, side, delta, partitions):
     return endpoints
 
 
+def _require_same_target(left, right):
+    old, new = left.board(), right.board()
+    if (
+        old.uuid != new.uuid
+        or old.pcb.uuid != new.pcb.uuid
+        or any(
+            p.get(key) != q.get(key)
+            for p, q in (
+                (left.manifest_data, right.manifest_data),
+                (left.profile, right.profile),
+            )
+            for key in ("uuid", "project_uuid", "projectId")
+        )
+    ):
+        raise ValueError("Unrelated project, Board or PCB")
+
+
 def compare_revision(before, after, native_checks):
     projects = left, right = _saved(before), _saved(after)
+    _require_same_target(left, right)
     delta = {
         "before": _identity(left),
         "after": _identity(right),
         "changes": [],
         "unresolved": [],
     }
-    if any(
-        delta["before"][key] != delta["after"][key] for key in ("board", "pcb")
-    ) or any(
-        p.get(key) != q.get(key)
-        for p, q in (
-            (left.manifest_data, right.manifest_data),
-            (left.profile, right.profile),
-        )
-        for key in ("uuid", "project_uuid", "projectId")
-    ):
-        raise ValueError("Unrelated project, Board or PCB")
     proofs = (None, None)
     if native_checks is not None:
         if not isinstance(native_checks, (list, tuple)) or len(native_checks) != 2:

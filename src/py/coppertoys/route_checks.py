@@ -20,7 +20,10 @@ from .layout import (
 from .stackup import native_through
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .copper import CopperBoard
+    from .eprj3 import Project
 
 
 def _require(condition: bool, message: str) -> None:
@@ -101,6 +104,41 @@ def _geometry(
     rows: list[dict[str, Any]], *, exclude: frozenset[str] = frozenset()
 ) -> Counter:
     return Counter(_shape(row) for row in rows if row.get("Net") not in exclude)
+
+
+def compare_saved_routes(
+    before: Project,
+    saved: Project,
+    *,
+    preview: dict,
+    reopened: Path | None = None,
+    input_grid_mil: float | None = None,
+    examples: int = 3,
+    saved_session: str | None = None,
+    reopened_session: str | None = None,
+    include_arcs: bool = False,
+) -> dict[str, Any]:
+    """Compare a PCB preview with saved LINE and VIA geometry, including multiplicity.
+
+    Set include_arcs to compare signed DOT arcs as well, including unchanged arcs.
+    Supply Project.read results and an optional native-check/2 path. Geometry
+    status excludes DRC and connectivity. Set input_grid_mil only when a
+    generator rounds new objects to that grid in native mil. Saved values
+    and existing routes always retain their original precision.
+    """
+    from ._saved_routes import compare
+
+    return compare(
+        before,
+        saved,
+        preview,
+        reopened,
+        input_grid_mil,
+        examples,
+        saved_session,
+        reopened_session,
+        include_arcs,
+    )
 
 
 def _added(before: list[dict], after: list[dict]) -> list[dict]:

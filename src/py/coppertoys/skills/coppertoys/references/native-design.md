@@ -256,6 +256,36 @@ Here design is a board-level Design. Queries preserve input order and include ex
 
 ## Distinguish changes before and after saving
 
+Before editing a copy, retain the original `Project.read` result and the full
+`EasyEDADesign.preview()` after planning the route. For a custom generator,
+project its intended additions in memory through the public PCB edit methods.
+After saving, read the closed copy and compare its copper lines and through vias.
+
+```python
+from coppertoys import Project, route_checks
+
+def saved_route_delta(before, saved_manifest, intent, check_path=None):
+    return route_checks.compare_saved_routes(
+        before, Project.read(saved_manifest), preview=intent, reopened=check_path,
+    )
+```
+
+The optional `check_path` points to a full `native-check/2` receipt. Supply
+`saved_session` and `reopened_session` to verify distinct recorded sessions.
+Without the receipt, connectivity stays unknown. Read `reopen` for native DRC
+and disconnected nets independently of the geometry `status`.
+
+Inspect `nets` and `examples` for missing and extra geometry in native mil.
+Reversed endpoints and new IDs can match. Duplicates count separately.
+A split can fail exact geometry while retaining connectivity. Stop on
+`unsupported`, a stale baseline, or a mismatched receipt. Never retry a write
+based on this report.
+
+Set `input_grid_mil` only when the generator rounds new route coordinates and
+dimensions to a documented grid before submission. Inspect `raw` for counts
+before conversion. Half-grid ties, collapsed shapes, and collisions between
+distinct inputs prevent a match. Existing and saved records retain full precision.
+
 Use `candidate.changes(base, trial)` before saving. Pro updates the PCB document header on save. Load the original and reopened boards as fresh Design objects and call `candidate.compare_saved(base, reopened_design)`. revision separates changes in client, version and updateTime present on both sides. changes retains primitive, placement, rule and footprint differences. Changes to locked objects or other unauthorized records still raise errors. This comparison grants no write permission and excludes pour caches, schematics and the project manifest. Use `pcb.verify_refill` separately for file protection across repours.
 
 Check outlines with the full trace width. Endpoint-only checks can miss straight segments crossing a notch. The input below is a board-level Design and distances use mm.
