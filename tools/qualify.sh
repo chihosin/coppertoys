@@ -28,6 +28,9 @@ uv pip check --python "$py"
 "$py" -IB tests/index_cli.py "$@"
 uv build --no-sources --out-dir "$work/dist" .
 uv build --no-sources --out-dir "$work/dist" packages/coppertoys_cruncher
+for wheel in "$work"/{sdk,workflow}/dist/*.whl; do
+    cmp "$wheel" "$work/dist/${wheel##*/}"
+done
 uv build --no-sources --out-dir "$work/thermal" packages/coppertoys_kitherm
 uv build --no-sources --out-dir "$work/openems" packages/coppertoys_openems
 "$py" -IB tools/artifacts.py "$work/dist" "$work/thermal" "$work/openems"

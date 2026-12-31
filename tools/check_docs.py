@@ -1,6 +1,7 @@
 """Exercise installed parsers, local links, and executable example syntax."""
 
 import ast
+import inspect
 import json
 import os
 import re
@@ -17,6 +18,35 @@ from coppertoys_cruncher._cli import parser
 ROOT = Path(__file__).resolve().parents[1]
 REPO_BLOB = "https://github.com/chihosin/coppertoys/blob/main/"
 REPO_RAW = "https://raw.githubusercontent.com/chihosin/coppertoys/main/"
+
+
+def check_review_examples():
+    from coppertoys import inspection, review, route_checks
+
+    for function, option in (
+        (review.review_plan, "routing_style"),
+        (review.summarize_review, "sites"),
+        (inspection.review_site, "films"),
+        (route_checks.compare_saved_routes, "include_arcs"),
+    ):
+        assert option in inspect.signature(function).parameters, (function, option)
+
+    def run(name, *args):
+        return subprocess.check_output(
+            [sys.executable, "-IB", ROOT / "examples" / name, *args]
+        )
+
+    svg = ElementTree.fromstring(run("schematic_blocks.py"))
+    assert svg.tag == "{http://www.w3.org/2000/svg}svg"
+    power = json.loads(run("power_paths.py"))
+    assert power["report"]["status"] == "measured"
+    with TemporaryDirectory() as tmp:
+        output = Path(tmp) / "review"
+        run("review_board.py", output)
+        report = json.loads((output / "review.json").read_bytes())
+        assert report["checks"]["routing_style"]["lines"]
+        for image in ("zones.svg", "objects.svg"):
+            assert ElementTree.parse(output / image).getroot().tag.endswith("}svg")
 
 
 def main():
@@ -127,6 +157,7 @@ def main():
                     if arg.startswith("--"):
                         assert arg.split("=")[0] in flags, (path, line, arg)
     print(f"{len(pages)} documents, {links} links, {total} CLI examples checked")
+    check_review_examples()
     with TemporaryDirectory() as tmp:
         orbit = Path(tmp) / "orbit"
         summary = subprocess.check_output(

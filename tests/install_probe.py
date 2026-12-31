@@ -108,7 +108,15 @@ def check_data(sdk, package):
     skill = sdk.skill_path()
     assert skill == package / "skills/coppertoys/SKILL.md"
     assert skill.read_text().startswith("---\nname: coppertoys\n")
+    assert (package / "_independent_review.html").read_bytes()
     for topic in (
+        "independent-review",
+        "power-paths",
+        "route-alternatives",
+        "schematic-blocks",
+        "signal-chains",
+        "task-review",
+        "terminals",
         "design-profiles",
         "external-routing",
         "layout-rules",

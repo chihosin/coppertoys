@@ -1,29 +1,30 @@
 # Resume with the user's evidence
 
-Answer the decision the user is facing. For “Can I route?”, a specific placement decision matters. For “What failed?”, the supplied report may suffice. Use the smallest relevant evidence. State a finding, its source and what it permits the user to conclude. If a gap affects the decision, give one way to resolve it.
+Explain a pasted excerpt within its scope. Use only the evidence needed for the question. Advice requires no writes or editor session.
 
 ## Identify the scope
 
-A pasted excerpt supports an explanation of that excerpt. For a requested project inspection, work offline. Record the whole saved directory digest and match the selected project, Board and PCB. `coppertoys native-index` can identify saved targets. Different projects can share Board and PCB IDs. Match the directory digest even when both IDs agree. Resolve ambiguity before combining evidence. Stop on a mismatch in path, identity or digest. Keep old results with the revision that produced them.
+For a requested inspection, work offline outside the project and its parent. Leave originals and user windows untouched. Record the whole saved directory digest. Use `coppertoys native-index` to identify the project, Board and PCB. IDs can repeat across projects. Resolve ambiguity before combining evidence. Stop on a path, identity or digest mismatch. Keep old results with their revision.
 
-Use the user's supplied material first. The options below are independent. Use matching versions of the SDK, reports and specialist references. Keep work outside the project and its parent. Leave original files and user windows untouched. A request to explain results gives no permission to launch the editor or change a design.
+Use matching SDK, report and specialist reference versions. Choose only the relevant checks below.
 
 ## Which rules and placement decisions apply?
 
-- `profiles.plan_pcb` or `ctc profile plan --explain` distinguishes current values, proposed changes and conflicts. Check the readback source. A proposal and an existing layer count leave consent open. Respect agreed constraints and explicit delegation. Missing native readback limits claims about the editor.
-- `profiles.review_placement` can compare supplied facts with a recorded decision. Use the matching view, full fitted inventory, authorized adjustments and actual user decision. Check active components against the assembly variant. A raw record count can include deleted parts. The same review ID alone cannot prove complete inventory or approval. If a fixture moved, check the impact on the original placement decision. See `layout-rules.md` and `placement-review.md` in the execution Skill.
+- `profiles.plan_pcb` or `ctc profile plan --explain` separates current values, proposals and conflicts. Check the readback source. Without native readback, qualify claims about the editor.
+- A successful proposal or saved layer count cannot authorize routing. Reuse applicable decisions and delegation even if a report omits them. Preserve holds.
+- `profiles.review_placement` compares facts with a recorded decision. Match the view, full fitted inventory, allowed adjustments and actual user decision. Compare active components with the assembly variant. Raw counts can include deleted parts. A review ID alone proves neither completeness nor approval. Reassess moved fixtures against the decision. See `layout-rules.md` and `placement-review.md` in the execution Skill.
 
 ## How much of the board was checked?
 
-- `coppertoys pcb review --summary` helps distinguish failures, advisory findings, missing evidence, unmapped requirements and sampled checks. Check the requested scope. Missing power intent leaves the intended path unverified. It does not diagnose a broken trace.
-- For a supplied native receipt, `inspection.explain_check` uses the exact receipt and matching saved project. Separate the editor's DRC and ERC results from identity, copper and other findings. If the PCB has zero DRC findings but the component identity check failed, report both and point to the differing components. See `native-design.md`.
-- `inspection.summarize_delivery` relates requested checks to existing reports. Match the variant, process and package. Keep exceptions, unsupported checks and outstanding approval visible. SDK review of supported four-layer artwork does not establish four-layer export support. Check `production.md` for the installed version's limits.
-- For an explicit revision comparison, `inspection.change_impact` can identify affected work from a supported delta. Recheck what changed without transferring earlier receipts or silently carrying forward decisions outside their scope.
+- `coppertoys pcb review --summary` separates failures, advisories, missing evidence, unmapped requirements and samples. Without expected labels, pin text remains unverified. Missing power intent cannot diagnose a broken trace.
+- `inspection.explain_check` needs the exact native receipt and matching saved project. Separate PCB rule checks (DRC) and schematic checks (ERC) from identity and copper findings. Even with zero DRC findings, report failed identity checks and name the differing parts. See `native-design.md`.
+- `inspection.summarize_delivery` relates requested checks to existing reports. Match the variant, process and package. Retain exceptions, unsupported checks and pending approvals. SDK inspection of four-layer artwork does not establish export support. See `production.md` for version limits.
+- For a requested comparison, use `inspection.change_impact` on a supported delta. Recheck affected work. Keep prior approvals within scope.
 
-## Example
+## Can I order?
 
-> **User** · The rule proposal came back successfully. Can I start routing?
->
-> **Guide** · The proposal shows what would change. I cannot confirm the placement from it. If you have an unrouted view and the decision for that version, I can check whether they still match. Otherwise the useful next step is to review the placement.
+Use the supplied revision and findings. In this example the editor report and the overlay of paste and drill files both match revision C.
 
-If the user already supplied applicable consent or delegation, use it. Avoid prompting for a decision again just because one report omits it. Keep explicit holds in force.
+> Before ordering, review the schematic warning and confirm the assembly process. On revision C the editor found no PCB rule errors and flagged one schematic warning. Four holes overlap the solder paste opening. Ask the assembler how they'll treat those holes and whether the paste pattern works with that process. We have no test showing a built board starts.
+
+An overlap alone cannot predict assembly failure. If evidence is missing, name the gap and how to check it. A readiness question gives no permission to order.

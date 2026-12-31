@@ -12,6 +12,21 @@
 | [Mounting holes](#pair-a-mounting-hole) | A PCB-only mounting hole and its pinless library part | Preview a matching schematic symbol |
 | [Schematic to pad](#trace-schematic-terminals-to-board-pads) | A board with a linked schematic | Follow one named signal |
 
+## Inspect selected circuits and decisions
+
+Use the SDK with the design extra. Run these scripts from the repository root.
+
+| Example | Inputs | Result |
+| --- | --- | --- |
+| [Module preview](schematic_blocks.py) | Built-in filter | SVG with functional groups and explicit terminals |
+| [Circuit requirements](circuit_requirements.py) | Manifest and limits | Centerline and full-width coverage for selected paths |
+| [Signal chains](signal_chains.py) | Manifest and [chain requests](../src/py/coppertoys/skills/coppertoys/references/signal-chains.md) | Per-section geometry and signed pair skew |
+| [Power paths](power_paths.py) | Built-in load and shunt | Supply, return, sense and channel checks |
+| [Independent review](independent_review.py) | [Saved project selections](../src/py/coppertoys/skills/coppertoys/references/independent-review.md) and a fresh output directory | Standalone HTML and a frozen packet. Use `--reconcile` with the packet and a returned JSON file |
+| [Task review](task_review.py) | Saved project, drawing and Board UUID matching the selectors | Evidence and outstanding checks for one claim |
+
+Run `python examples/schematic_blocks.py > modules.svg` and `python examples/power_paths.py` for the built-in cases. The schematic uses the [read-only terminal format](../src/py/coppertoys/skills/coppertoys/references/terminals.md). For a saved design, adapt the selectors in [task review](task_review.py) to the source drawing before measuring. Keep drawings, packets, and reviewer returns private.
+
 ## Start a styled schematic
 
 Create the first project directly with the built-in style. To customize the next project, initialize the three schematic starter files and edit the colors in DESIGN.md or native sizes in easyeda/schematic.json. The second project picks up the local settings. Use the `profile` extra for this step.

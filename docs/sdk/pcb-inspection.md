@@ -40,6 +40,81 @@ The CLI reports JSON. Exit 0 covers measured and advisory results, 1 invalid inp
 
 Pass the project's DESIGN.md or use the standard sibling discovery order. For scoped review, `pcb.json` can contain just the format and routing or silkscreen preferences. The starter `pcb.json` defines `silkscreen.editableText` and four boolean `routingPreferences`. Setting a routing preference to false removes the corresponding advisory from the summary while retaining measurements. `avoidAcuteCopperCorners` covers junctions, pad notches and copper notches. Project settings override defaults for saved and pending reviews. The screen applies starter preferences to omitted fields. For compatibility, `check_intent` scores only requirements declared in the profile. Declare `editableText` explicitly when using that separate candidate comparison. An explicit false for editable text permits outlined labels. The optional label list describes only the strings in scope. Use an empty list for a design known to require none. A project script supplying `check_intent` facts should report `silkscreen.editableText` from its verified inventory.
 
+### Review directions and rounded bends
+
+Use `routing_style="default"` in `review_plan`, `review_project` or `EasyEDAPcb.review` to select the profile style or start with `orthogonal-45`. An explicit style in the linked PCB file enables the same review in `coppertoys pcb review --profile`. Without either selection the legacy checks and planner stay unchanged. The following fragment belongs in the linked PCB file.
+
+```json
+{
+  "routingPreferences": {
+    "style": "orthogonal-45",
+    "netStyles": {"FEED": "rounded-45-90"}
+  }
+}
+```
+
+Straight runs follow horizontal, vertical or diagonal axes. A 45° heading change makes a 135° inside corner. A square turn between two legal axes still deserves attention. For `rounded-45-90`, check the entry and exit tangents and the total sweep of each smooth bend. Same-sense tangent arcs may form one bend. Supply a positive `minimumRadiusMm` only when the design calls for a radius limit. Match names exactly and set both members of a declared pair consistently.
+
+```python
+from coppertoys.review import review_plan
+
+report = review_plan(design, checks=["routing"], routing_style="default")
+style = report["checks"]["routing_style"]
+for row in style["findings"]:
+    print(row["kind"], row["net"], row["primitive_ids"], row["xy"])
+```
+
+Read `lines`, `arcs`, `bends`, `exits` and `steps` separately. `transverse_mm` measures the perpendicular endpoint miss from the nearest axis. `deviation_deg` measures the angular error. A tiny miss alone rarely warrants moving a pad. With a documented nearest-rounding pitch, pass `routing_style={"inputGridMm": pitch}` to distinguish compatible residuals. This input never moves geometry. Missing or unsupported evidence appears in `unresolved`. A routing-only draft can show authored geometry while remaining incomplete for unsupported fixed copper.
+
+An exit starts where the track centerline crosses a same-net land boundary. One line can cross several lands. Read `termination` and `distance_mm` together. A land or via stops the measurement at the encountered copper outline. A drill can remove metal under a route endpoint. Check the physical copper report before concluding that the route connects. A flank overlap may appear only in `pad_side_contacts`. Check `pad_entries.unresolved` for ambiguous pad attribution.
+
+Follow a straight exit from the land boundary to the first branch, via or land in its direction of travel. A branch tied with an anchor within the junction tolerance gives `ambiguous_anchor`. When present, `step_indices` selects steps whose first corner the exit crosses. Sharing part of an approach line is insufficient. Both the step and the direct shortcut use the same input grid. An uncertain heading, a sharp turn in the step or a grid-compatible shortcut calls for `compare_constraints`. A straight shortcut can meet the angle preference and still violate track-to-via spacing or disrupt a length match. Compare the original and candidate with fixed endpoints, width and layer. Apply the stricter spacing requirement of the two nets.
+
+The `free-angle-rounded` exception applies to a connected local path. Pass an ordered list of source IDs from this revision and explain the constraint. The scope follows the report's revision digest. A changed route requires fresh evidence.
+
+```python
+path = dict(revision=style["revision"], net=net, layer=layer,
+            primitive_ids=ids, reason="Tangent approach to the angled launch")
+scoped = review_plan(design, checks=["routing"], routing_style={"paths": [path]})
+```
+
+Arbitrary straight links remain visible as unrounded exceptions. Tangency still matters at both boundaries. Pad normal, offset and the first exposed direction describe different properties. Check the next anchor, drill and actual copper before changing a step. `retain_over_oblique_shortcut` only compares the direct connection. Compare other options against keepouts, clearance, return path, coupling and timing. Refill and reopen after edits.
+
+### Compare local step alternatives
+
+After collecting independent labels, pass the project clearance and a visual neighborhood in mm. Use a conservative common clearance across the relevant nets and feature kinds. Both values must be positive. The neighborhood bounds edge gaps to same-layer traces on other nets. Record the range with the result because a narrower view can hide an existing parallel run. These are runtime options only.
+
+```python
+settings = {"detours": {"minimumMm": clearance, "parallelRangeMm": neighborhood}}
+report = review_plan(design, checks=["routing"], routing_style=settings)
+for step in report["checks"]["routing_style"]["steps"]:
+    comparison = step["comparison"]
+    print(step["primitive_ids"], step["advice"], comparison["alternatives"])
+    for route in comparison.get("candidates", []):
+        print(route["name"], route["blockers"], route["tradeoffs"], route["appearance"])
+```
+
+The [saved board example](../../examples/review_board.py) uses the same settings. The original jog list and the direct check in `shortcut_advice` remain available. Each ordinary window keeps its exact endpoints, layer and width. The comparison checks a direct segment and both orders of a single diagonal and an axial segment when applicable. It includes adjacent turns, fixed copper, the board boundary, track keepouts, drill intersections and same-net contacts. A step over a locked line remains unresolved. Declared pairs and special styles need separate review.
+
+| Advice | Scope |
+| --- | --- |
+| `simplify` | At least one listed path saves bends at equal length without a measured blocker or appearance regression. Review the actual candidate before editing. |
+| `retain` | None of the tested paths improves this window under the supplied constraints. The original may have its own findings. |
+| `review` | Check the reason, including missing context or a shorter path that could affect length matching. |
+| `unresolved` | Resolve the reported uncertainty before comparing this interval. |
+
+See [route comparisons](../../src/py/coppertoys/skills/coppertoys/references/route-alternatives.md) for custom paths, projected constraints, contact evidence and limits. For nearly parallel lines the minimum gap covers only the overlap and stays the same when a neighbor reverses direction. Repeated pin numbers use the local pad ID to distinguish physical lands. Review `unverified` separately. The comparison cannot establish native clearance, timing or electrical equivalence.
+
+For new single-ended candidates, `planning.route(..., routing_style="orthogonal-45")` checks both axial and diagonal endpoint decompositions within the existing search limits. A bounded search can fail. Review never starts it. Style settings leave raw drawing tools and the differential planner unchanged.
+
+### Check close trace ends
+
+`geometry.track_details` and `quality.routing_profile` measure each outgoing direction on its own source segment. The SDK rounds each contact midpoint to six decimal places in mm. If several contacts share a track endpoint, it groups their rays at the first rounded midpoint in coordinate order. Separate branches along a passing trace keep their own locations. Exact intersections take precedence. The ordinary centerline tolerance stays at 0.000001 mm (1 nm).
+
+For disjoint lines, Pro's 0.0001 mil readback grid gives a maximum rounding displacement of 1.27 nm per axis. The SDK can pair two isolated ends when one matches that grid and the other rounds to it, including ties. Both ends must lie inside both copper caps. The projected tail cannot exceed half a grid step. Short lines and nearby competing tracks prevent recovery. A pad or via touching the join stops a bend or jog from continuing through it.
+
+Check the optional `unresolved` list for competing tracks or unsupported precision. Review reports flag incomplete coverage, and the planner rejects proposed legs involved in these cases. Inspect the named source lines and original copper before accepting a result. Pairing leaves stored coordinates and lengths intact. It cannot certify electrical continuity, clearance or fabrication.
+
 ### Locate a representative finding
 
 Use `--summary` for counts and one example per populated family. Omit the flag to get the full report. In Python, keep the full report and call `summarize_review(report)` to avoid repeating the checks. The summary creates no files. It keeps the original scope, evidence, identity, policy and outcomes.
@@ -49,6 +124,20 @@ Use `--summary` for counts and one example per populated family. Omit the flag t
 3. Resolve each JSON Pointer against its original full report. If `location_unavailable` appears, use the supplied object IDs or source records. Inspect `unresolved_reasons`, `unresolved_detail` and any `unmapped` pointers before drawing conclusions.
 
 Each family reports a total `count`, an `omitted` count and the number of `groups` by layer, net and known region. The largest group sets `group_count`. Frequency does not measure risk. Set `examples_per_check` to a nonnegative integer. Extra examples visit other groups before repeating a group. Findings take priority over unresolved examples within that limit. Zero retains the counts and reasons. Each example shows up to four entries per list. Its `omitted` map records any remaining entries.
+
+Add `--sites` to `--summary` for distinct locations within each family. A single junction can produce several angles. Contours preserve their source, jogs their path and covered strokes their identity. Nearby points remain separate. Inspect `unresolved` and `omitted` before interpreting the sample.
+
+```python
+from coppertoys import inspection
+
+brief = summarize_review(report, sites=True, examples_per_check=3)
+for site in brief["sites"].get("copper_notches", {}).get("examples", []):
+    views = inspection.review_site(manifest, check, report, site, films=films)
+    print(site["pointers"], views["limitations"])
+    hidden, shown, printed = (views["svg"][k] for k in ("zones_hidden", "zones_shown", "film"))
+```
+
+Use the full native report, the same saved board and a matching native-check/2 file. The selected example binds the full report. Style reviews supplied with a sealed check retain its digest. Legacy and raw reports cannot identify the original check. Select `routing_style` for deviations or `route_lines`, `route_arcs`, `route_bends`, `route_steps` and `route_exits` for measured examples. The viewer rechecks local geometry against the supplied evidence, including exposed copper and pad notch angles. All panels use the same top-view frame, including bottom layers. Omit `films` for two native views and a null film. A supplied native-films/2 bundle must match. Its pre-drill copper image carries no net attribution.
 
 For close-ups, `quality.review_svg(board, layer=1, focus="R1.1", span_mm=4)` returns SVG in board mm, viewed from above. Use `net` to highlight one net or `xy` to center a finding. Hiding zones with `pours=False` also hides fixed fills and planes. Both images use the same framing. Re-evaluate any edited design against fresh copper.
 
@@ -68,6 +157,49 @@ process = inspection.inspect_process(manifest, check, films, profile=profile, va
 ```
 
 Inspect `failed`, `unresolved`, `advisory`, `excluded` and `evaluated` together. A failed measurement takes priority over incomplete evidence. The inventory returns the underlying physical audit plus intervals and via contacts. Its cycles and overlaps need review. The repeated area is length times redundant width, without end caps. Only the manifest-based process call verifies the native bundle. For the lower-level calls record the project and input hashes alongside the measurements. Use `json.dumps(report, default=inspection.encode, allow_nan=False)` for trace records.
+
+## Compare an edit with its saved copy
+
+Keep the initial project intact. Capture the preview before the independent save and read both manifests from disk. [The offline example](../../examples/review_board.py) includes an unchanged control.
+
+```python
+from coppertoys import route_checks
+
+intent = design.preview()
+delta = route_checks.compare_saved_routes(
+    Project.read(original), Project.read(copy), preview=intent,
+    reopened=check, saved_session=write_session, reopened_session=read_session,
+)
+print(delta["status"], delta.get("examples"), delta["reopen"])
+```
+
+By default this checks copper LINE and through VIA geometry including multiplicity. Set `include_arcs=True` for signed DOT arcs, including unchanged routes. Reversing an arc's endpoints requires reversing its sweep. The input grid never rounds a sweep or saved coordinates. A width-only edit can change the stored endpoints and angle despite matching rounded editor readouts. Inspect `arcs` and the missing and extra examples independently of DRC. Different IDs and reversed endpoints are allowed. A connected split still differs. Known graphic layers are excluded. An unidentified layer, disabled copper or coincident line endpoints gives `unsupported`. Check this status before using counts. Omit the reopen and session arguments when no separate check exists. Only pass `input_grid_mil` for a known editor input grid. It projects additions once, retains `raw` counts and rejects ties and collisions. Never choose a grid by fitting the saved result.
+
+## Check printed text and paste
+
+[The print example](../../examples/pcb_inspection.py) accepts an independent label list and assembly variant. For a paired comparison use isolated, equal-size centered STRINGs with the same text, style and cardinal angle.
+
+```python
+legend = inspection.inspect_legend(
+    manifest, check, films, labels=labels, reading_controls={bottom_id: top_id}
+)
+for row in legend["evaluated"]:
+    if row["check"] in ("reading_control", "reading_group", "direction"):
+        print(row)
+output = delivery.review(manifest, check, films, dnp=dnp, mechanical=mechanical,
+                         variant=variant, paste_drills=True)
+for side in ("top", "bottom"):
+    face = output["layers"][side]
+    print(face["stencil"], face["paste_drills"])
+```
+
+Native films may omit transform metadata. If present, a single declaration must specify 100 percent scale, no rotation and no reflection. A conflict stops the read before coordinates are used. Layer verification also rejects aperture rotation, mirroring or scaling that the parser cannot reproduce.
+
+The bottom image is flipped once to represent its physical reading side. The two IoUs compare unscaled ink. A relative match leaves absolute direction unverified. Pass `reading_controls={}` for groups alone. With the built-in font on Pro 4.1.148, centered `design.add_silk_text("F2", xy, layer=4, mirror=False)` matched the readable reference at all four cardinal angles. Recheck each build and style. For a supported static font supply `silk_font` and `minimum_silk_iou` for the independent glyph test. Compare the result with `check_intent(..., explain=True)`. Its `bottomMirrored` value is a submitted assertion, independent of the raw mirror flag and physical direction.
+
+Each side reports the matched via drills, window and land IDs, area in mm², excluded holes and unassigned overlaps. Inspect `checked`, `unresolved` and the original stencil findings together. A drill can have a confirmed overlap in one window and an uncertain intersection in another. It counts once in `affected` and `checked`. The face remains incomplete. Match `uncertain_windows` to the stencil window IDs. The reported area includes confirmed intersections only. An omitted component can still have a printed aperture. Neither zero intersections nor solder mask coverage establish filling or capping. Ask the assembler about the process before accepting an overlap.
+
+In [the inspection example](../../examples/pcb_inspection.py), use `fit="manual"` for mechanical references and pass them separately as `mechanical=["J1"]` to `inspect_prints`. When omitted, the helper takes only manual parts excluded from the bound native BOM. Pass `mechanical=[]` to require no mechanical exclusions. Manual parts in the BOM remain fitted.
 
 ## Compare saved rules
 
@@ -140,6 +272,10 @@ returns_and_cables = quality.emc_review(board, signals=signals, transitions=tran
 
 [Placement channels](../../examples/placement_channels.py) compares alternative poses on the same board. `planning.measure_channels(design, sections=cuts, rules=rules, reserved=areas)` measures continuous openings across each specified line in board mm. Compare the limiting objects and signed margin with the requested tracks and spaces. Two smaller disjoint openings cannot serve a wider group. A viable cut gives no route between distant pads. Keep connector sweeps, fitted heights, local priorities and the final choice in the project.
 
+## Verify terminals and preview schematic blocks
+
+Use [explicit pin assignments](../../src/py/coppertoys/skills/coppertoys/references/terminals.md) with `terminals.resolve_terminals`. Match every physical pad, including repeated pin numbers. Use `terminals.audit_terminals` on the saved schematic to check ownership and connectivity. Empty or contradictory owner IDs leave the check unverified. A resolved plan can feed the [schematic block preview](../../examples/schematic_blocks.py). The preview accepts circuit schema v2. The native circuit commands still require v1.
+
 ## Measure selected circuits
 
 [The circuit example](../../examples/circuit_requirements.py) accepts a JSON array of sourced limits. Use endpoints that resolve to one sheet instance, component, pin and physical pad. Inspect lookup failures before relying on a measurement.
@@ -154,6 +290,12 @@ results = quality.measure_requirements(Project.read(manifest), bound, evidence=p
 ```
 
 Pass a matching `native-check/2` mapping as `proof`, or omit evidence to inspect saved copper. Look for `unresolved` when paths branch, additional copper changes the possible routes, a required part is absent or a pad remains ambiguous. A selected component link expresses intent. The path still needs physical evidence. Length, skew and reference coverage do not establish impedance or signal integrity.
+
+For a path or differential pair, specify the reference net and the mapping from signal to reference layers. Request `unreferenced_mm` for centerline gaps or `unreferenced_mm2` for the missing area across the full width. The latter sums the unions on each signal layer and reports the largest individual gap as `largest_gap_mm2`. A covered centerline can still have an uncovered edge. Empty geometries have JSON `null` bounds. Missing layer evidence leaves a measurement unresolved.
+
+Use [signal chains](../../examples/signal_chains.py) for paths through series components and [power paths](../../examples/power_paths.py) for individual loads and returns. For a suspected detour, [freeze a review](../../examples/independent_review.py) before [comparing alternatives](../../src/py/coppertoys/skills/coppertoys/references/route-alternatives.md). Preserve the exact reviewed interval when interpreting a decision.
+
+A disconnected standalone PCB pad on the selected net also requires branch review. To check a numeric claim, use [task review](../../examples/task_review.py) with the [original scope and current identity](../../src/py/coppertoys/skills/coppertoys/references/task-review.md). A changed pad or source invalidates the comparison. Keep failure and review decisions separate.
 
 ## Review the impact of a revision
 

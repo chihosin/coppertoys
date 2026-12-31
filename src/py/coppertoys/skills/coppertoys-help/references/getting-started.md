@@ -1,17 +1,29 @@
 # Find a useful first step
 
-Match the explanation to what the user already knows. For a single term, connect it to something they can see. A schematic net says which pins should connect. A copper check tells you whether the saved board actually joins them. A trace ending inside a drill hole can look connected in a drawing.
+Explain a term with something visible. A schematic net says which pins should connect. A copper check shows whether the saved board joins them. A trace ending inside a drill hole can look connected.
 
 ## Starting with an idea
 
-Ask what the board must do and what must connect to it. A battery-powered sensor and a plug-in module have different power and mechanical constraints. Focus on the unknown that could change the circuit or enclosure. Offer a brief the user can refine.
+Ask what the board must do, what connects to it and how it gets power. Focus on what changes the circuit or enclosure. Offer a brief the user can refine.
 
-> $coppertoys Turn my requirements into a proposed circuit and list the interface and power assumptions that still need confirmation. Leave project files unchanged.
+> $coppertoys Propose a circuit and flag uncertain power and interface assumptions. Leave project files unchanged.
 
 ## Starting with files
 
-A folder-based EasyEDA Pro project includes the manifest and its related files. Tell the user which saved revision and board matter for the question. A missing DESIGN.md is fine. Use the project's language and brand for deliverables, even when the conversation uses another language.
+For an inspection, identify the saved EasyEDA Pro folder, manifest, revision and board. A missing DESIGN.md is fine. Use the project's language and brand for deliverables.
 
-> $coppertoys Review the saved schematic and fitted parts. Flag missing footprints and interface constraints. Recommend the next layout decision. Keep the project unchanged and the editor closed.
+> $coppertoys Review the saved schematic and fitted parts. Flag missing footprints and interface constraints. Keep the project unchanged and the editor closed.
 
-For a preview request, explain what to look for. A connector can clear its neighbor while the plug collides. Ask to see the mating envelope on a scaled, unrouted view. A user who already supplied the target and requested the preview needs no second prompt.
+## Choosing rules during a guided layout
+
+Explain the tradeoff with the user's options. In this example both stacks meet the requirements and the two-layer quote costs less.
+
+> I recommend two layers to save money. You can say "Use those rules" or change one assumption, like "Keep four layers and use the other rules." Next I'll show a scaled, unrouted view so you can check whether the plug clears its neighbor.
+
+These are examples. Accept a clear answer in the user's own words. Reuse settled or delegated choices. Rule approval alone leaves placement undecided.
+
+> **User** · Keep four layers and use the other rules. Show me the plug clearance, but hold routing.
+>
+> **Guide** · I'll keep four layers and show the plug outline and closest part on the unrouted view. Routing stays on hold.
+
+Handle that request with coppertoys in this conversation. If the plug dimensions are unknown, label any assumed clearance. See [placement review](pcb-workflow.md#does-the-placement-work).

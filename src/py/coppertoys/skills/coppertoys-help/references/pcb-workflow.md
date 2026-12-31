@@ -32,7 +32,7 @@ For an undecided new or materially changed placement, show it unrouted. Match th
 
 ## How will the connections work?
 
-When authorized, relate the power paths and their returns to the loaded circuit. Identify sensitive paths and pairs that have measured requirements. Check remaining connectivity and the actual copper after refill. Explain the limiting path or unresolved net with a close-up. Use external routing only when explicitly selected. See `planning.md`.
+When authorized, relate the power paths and their returns to the loaded circuit. Identify sensitive paths and pairs that have measured requirements. Check remaining connectivity and the actual copper after refill. Explain the limiting path or unresolved net with a close-up. For ordinary signals, favor horizontal, vertical and 45° runs. Keep small offsets that protect clearance. Explain selected rounded bends or an unusual launch with the local copper view. Use external routing only when explicitly selected. See `planning.md`.
 
 ## Can someone read and maintain this board?
 
