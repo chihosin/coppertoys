@@ -270,7 +270,12 @@ def decoupling(board, load, capacitor, ground, *, reference):
 
 def routing_profile(traces, *, shorter_than):
     """Use acute_junctions for all angles below 90 degrees. acute retains two-way bends."""
-    details = track_details(traces, shorter_than=shorter_than)
+    return _routing_profile(
+        track_details(traces, shorter_than=shorter_than), shorter_than
+    )
+
+
+def _routing_profile(details, shorter_than):
     segments = details["segments"]
     corners = [row for row in details["junctions"] if row["degree"] == 2]
     acute = [r for r in details["junctions"] if r["angle"] < 90 - 1e-5]
@@ -281,6 +286,7 @@ def routing_profile(traces, *, shorter_than):
         "short": [row for row in segments if row["short"]],
         "acute": [r for r in acute if r["degree"] == 2],
         "acute_junctions": acute,
+        **({"unresolved": details["unresolved"]} if "unresolved" in details else {}),
         "collinear": [r for r in corners if r["angle"] > 180 - 1e-5],
     }
 

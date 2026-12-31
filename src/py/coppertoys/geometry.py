@@ -10,8 +10,9 @@ from itertools import chain, combinations, pairwise
 from shapely import LineString, Point, STRtree, get_parts, union_all
 from shapely.ops import nearest_points
 
+from ._assessment import pad_id
 from .copper import CopperBoard, Trace
-from .design import finite
+from .design import MIL, finite
 from .measurements import (
     _require_physical,
     metal,  # noqa: F401 - preserve geometry.metal for scripts
@@ -41,8 +42,12 @@ def stroke(trace: Trace):
 
 def features(board: CopperBoard):
     """Enumerate physical copper, drill and mask envelopes separately, in board mm."""
+    yield from _physical_features(board, ())
+
+
+def _physical_features(board, distinct_pads):
     _require_physical(board)
-    yield from _primitives(board, board.layers)
+    yield from _primitives(board, board.layers, distinct_pads)
     for i, (net, layer, g) in enumerate(board.zones):
         yield Feature(
             "pour",
@@ -53,9 +58,11 @@ def features(board: CopperBoard):
         )
 
 
-def _primitives(board, layers):
+def _primitives(board, layers, distinct_pads=()):
     for p in board.pads:
         name = p.identity
+        if name in distinct_pads:
+            name = pad_id(p)
         if not p.hole.is_empty:
             yield Feature("hole", name, p.net, layers, p.hole)
         if p.hole.is_empty or p.plated:
@@ -448,7 +455,7 @@ def path_traces(board, path):
 
 
 def parallel_sections(first, second, *, tolerance=1e-5):
-    """Yield same-layer parallel intervals and signed edge clearance in mm."""
+    """Yield same-layer parallel intervals and minimum signed edge gap over each overlap in mm."""
     finite(tolerance)
     if tolerance < 0:
         raise ValueError("Negative tolerance")
@@ -463,10 +470,17 @@ def parallel_sections(first, second, *, tolerance=1e-5):
             offsets = [(i - x) * uy - (j - y) * ux for i, j in (u.a, u.b)]
             if abs(offsets[0] - offsets[1]) > tolerance:
                 continue
-            start, end = sorted((i - x) * ux + (j - y) * uy for i, j in (u.a, u.b))
+            start, end = ((i - x) * ux + (j - y) * uy for i, j in (u.a, u.b))
+            if end < start:
+                start, end = end, start
+                offsets.reverse()
             lo, hi = max(start, 0), min(end, length)
             if hi <= lo:
                 continue
+            slope = (offsets[1] - offsets[0]) / (end - start)
+            left = offsets[0] + slope * (lo - start)
+            right = offsets[0] + slope * (hi - start)
+            spacing = 0.0 if left * right <= 0 else min(abs(left), abs(right))
             yield {
                 "layer": t.layer,
                 "first": t.primitive_id,
@@ -474,7 +488,7 @@ def parallel_sections(first, second, *, tolerance=1e-5):
                 "a": (x + ux * lo, y + uy * lo),
                 "b": (x + ux * hi, y + uy * hi),
                 "length": hi - lo,
-                "gap": abs(offsets[0]) - (t.width + u.width) / 2,
+                "gap": spacing - (t.width + u.width) / 2,
             }
 
 
@@ -482,24 +496,130 @@ def parallel_sections(first, second, *, tolerance=1e-5):
 _JUNCTION_TOLERANCE = 1e-6
 
 
-def _contacts(rows):
+# Pro reads back coordinates to four decimal places in mil. A rounded end
+# can move half a grid step along each axis, or half the diagonal in total.
+_READBACK_GRID = 0.0001 * MIL
+_HALF_STEP = _READBACK_GRID / 2
+_ENDPOINT_RADIUS = math.sqrt(2) * _HALF_STEP
+_CONTACT_SEARCH = 2 * _ENDPOINT_RADIUS
+
+
+def _midpoint(a, b):
+    return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+
+
+def _rounded_end(a, b):
+    """Could a be the four-decimal mil readback of b, including a rounding tie?"""
+    for x, y in zip(a, b):
+        error = 4 * math.ulp(max(abs(x), abs(y), _READBACK_GRID))
+        if (
+            abs(math.remainder(x, _READBACK_GRID)) > error
+            or abs(x - y) > _HALF_STEP + error
+        ):
+            return False
+    return True
+
+
+def _end_pair(tree, first, second, p, q, unresolved):
+    """Recover only isolated, buried tails at the ends of disjoint lines."""
+    a, b = (
+        min((r["a"], r["b"]), key=lambda x: math.dist(x, hit))
+        for r, hit in ((first, p), (second, q))
+    )
+    gap = math.dist(a, b)
+    error = 4 * math.ulp(max(map(abs, (*a, *b, _READBACK_GRID))))
+    tail = max(math.dist(a, p), math.dist(b, q))
+    if (
+        gap > _ENDPOINT_RADIUS + error
+        or gap >= min(first["width"], second["width"]) / 2
+        or tail > _HALF_STEP + error
+        or any(math.dist(r["a"], r["b"]) <= _CONTACT_SEARCH for r in (first, second))
+    ):
+        return None
+    # Include every competitor within one radius of either endpoint.
+    nearby = tree.query(
+        Point(_midpoint(a, b)),
+        predicate="dwithin",
+        distance=_ENDPOINT_RADIUS + gap / 2 + error,
+    )
+    if len(nearby) != 2:
+        reason = "competing track"
+    elif _rounded_end(a, b) or _rounded_end(b, a):
+        return a, b
+    else:
+        reason = "unconfirmed endpoint precision"
+    if unresolved is not None and max(tail, math.dist(p, q)) > _JUNCTION_TOLERANCE:
+        unresolved.append(
+            {
+                "net": first["net"],
+                "layer": first["layer"],
+                "xy": _midpoint(a, b),
+                "tracks": (first["index"], second["index"]),
+                "primitive_ids": (first["primitive_id"], second["primitive_id"]),
+                "gap_mm": gap,
+                "reason": reason,
+            }
+        )
+    return None
+
+
+def _closest(first, second):
+    """Use a stable tie-break for parallel lines with many closest points."""
+    a, b = (sorted((tuple(r["a"]), tuple(r["b"]))) for r in (first, second))
+    if b < a:
+        q, p = nearest_points(LineString(b), LineString(a))
+    else:
+        p, q = nearest_points(LineString(a), LineString(b))
+    return p.coords[0], q.coords[0]
+
+
+def _contacts(rows, unresolved=None):
+    """Yield each line with its own position at a same-layer, same-net contact."""
     lines = [LineString((r["a"], r["b"])) for r in rows]
     tree = STRtree(lines)
     for i, line in enumerate(lines):
-        hits = tree.query(line, predicate="dwithin", distance=_JUNCTION_TOLERANCE)
+        hits = tree.query(line, predicate="dwithin", distance=_CONTACT_SEARCH)
         for j in sorted(hits):
             if j <= i:
                 continue
             other = lines[j]
+            first, second = rows[i], rows[j]
             contact = line.intersection(other)
-            # Native mil conversion can leave a branch just short of its trunk.
-            if contact.is_empty:
-                contact = nearest_points(line, other)[0]
-            for point in contact.coords:
-                yield rows[i], rows[j], point
+            if not contact.is_empty:
+                for point in contact.coords:
+                    yield first, second, point, point
+                continue
+            p, q = _closest(first, second)
+            close = math.dist(p, q) <= _JUNCTION_TOLERANCE
+            ends = _end_pair(tree, first, second, p, q, unresolved)
+            if ends or close:
+                yield first, second, *(ends or (p, q))
 
 
-def _junctions(segments):
+def _joint_sites(joints):
+    """Unify rounded contact positions sharing an endpoint, never a passing ray."""
+    owners, aliases = {}, {}
+
+    def root(xy):
+        while xy in aliases:
+            xy = aliases[xy]
+        return xy
+
+    for xy, rays in joints.items():
+        for i, side in rays:
+            if (i, "b" if side == "a" else "a") in rays:
+                continue
+            other = owners.setdefault((i, side), xy)
+            if xy != other:
+                a, b = root(xy), root(other)
+                if a != b:
+                    aliases[max(a, b)] = min(a, b)
+    for xy in aliases:
+        joints[root(xy)].update(joints.pop(xy))
+    return joints.items()
+
+
+def _junctions(segments, unresolved):
     """Collect outgoing rays at same-net contacts without splitting source records."""
     groups = defaultdict(list)
     for row in segments:
@@ -508,18 +628,18 @@ def _junctions(segments):
         if len(rows) < 2:
             continue
         joints = defaultdict(dict)
-        for first, second, point in _contacts(rows):
-            rays = joints[tuple(round(v, 6) for v in point)]
+        for first, second, p, q in _contacts(rows, unresolved):
+            rays = joints[tuple(round(v, 6) for v in _midpoint(p, q))]
             # Each passing trace contributes two rays. Count each just once even
             # when multiple arms meet at the same point.
-            for row in (first, second):
+            for row, point in ((first, p), (second, q)):
                 a, b = row["a"], row["b"]
                 heading = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
                 if math.dist(a, point) > _JUNCTION_TOLERANCE:
                     rays[row["index"], "a"] = heading + 180
                 if math.dist(b, point) > _JUNCTION_TOLERANCE:
                     rays[row["index"], "b"] = heading
-        for xy, rays in joints.items():
+        for xy, rays in _joint_sites(joints):
             for ((i, _), a), ((j, _), b) in combinations(rays.items(), 2):
                 if i == j:
                     continue
@@ -538,7 +658,9 @@ def _junctions(segments):
 
 
 def track_details(traces, *, shorter_than):
-    """Segment bearings, short links and angles at endpoints, branches and crossings."""
+    """Measure source segments and same-net angles. Inspect optional unresolved
+    endpoint pairs before treating the junction list as complete.
+    """
     finite(shorter_than)
     if shorter_than < 0:
         raise ValueError("Negative threshold")
@@ -562,7 +684,11 @@ def track_details(traces, *, shorter_than):
                 "short": length < shorter_than,
             }
         )
-    return {"segments": segments, "junctions": list(_junctions(segments))}
+    unresolved = []
+    result = {"segments": segments, "junctions": list(_junctions(segments, unresolved))}
+    if unresolved:
+        result["unresolved"] = unresolved
+    return result
 
 
 def courtyard(design, ref: str, layer: int) -> Feature:

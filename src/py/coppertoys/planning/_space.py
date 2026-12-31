@@ -9,7 +9,7 @@ from math import isfinite
 from shapely import LineString, Point, STRtree, box, prepare
 
 from ..copper import Trace
-from ..geometry import _JUNCTION_TOLERANCE, _plan_with_features
+from ..geometry import _CONTACT_SEARCH, _plan_with_features
 from ..quality import routing_profile
 
 XY = tuple[float, float]
@@ -168,7 +168,7 @@ class Space:
         near = (
             []
             if tree is None
-            else tree.query(line, predicate="dwithin", distance=_JUNCTION_TOLERANCE)
+            else tree.query(line, predicate="dwithin", distance=_CONTACT_SEARCH)
         )
         if len(points) == 2 and not len(near):
             return True
@@ -177,7 +177,8 @@ class Space:
         profile = routing_profile(traces, shorter_than=0)
         # Ignore pre-existing angles unless the proposed leg contributes a ray.
         return not any(
-            min(hit["tracks"]) < len(added) for hit in profile["acute_junctions"]
+            min(hit["tracks"]) < len(added)
+            for hit in (*profile["acute_junctions"], *profile.get("unresolved", ()))
         )
 
     def via(self, xy, spec):

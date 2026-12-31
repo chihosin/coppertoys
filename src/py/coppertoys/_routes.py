@@ -66,6 +66,15 @@ class Connections:
         if a.ref != ref or b.ref != ref or a.pin == b.pin:
             raise ValueError(f"Expected distinct terminals on {ref}")
 
+    def shorted(self, group):
+        """Check foreign contacts on this drilled component only."""
+        return any(
+            self.group[i] == group
+            for pair in self.graph["audit"]["shorts"]
+            for name in pair
+            for i in self.by_id[name]
+        )
+
     def component(self, key):
         groups = {self.group[i] for i in self.fragments(self.pad(key))}
         if len(groups) != 1:
@@ -227,19 +236,28 @@ def _lengths(conn, pad, layer, local):
 
     tracks = {conn.items[i][3] for i in local if conn.items[i][4] == "track"}
     edges = [
-        {"a": t.a, "b": t.b, "id": t.primitive_id or f"track:{i}", "points": {t.a, t.b}}
+        {
+            "a": t.a,
+            "b": t.b,
+            "width": t.width,
+            "id": t.primitive_id or f"track:{i}",
+            "points": {t.a, t.b},
+        }
         for i, t in enumerate(conn.board.traces)
         if (t.primitive_id or f"track:{i}") in tracks
     ]
-    for a, b, p in _contacts(edges):
-        a["points"].add(p)
-        b["points"].add(p)
     vias = {conn.items[i][3] for i in local if conn.items[i][4] == "via"}
     links = defaultdict(list)
 
     def connect(a, b, key):
         links[a].append((b, key))
         links[b].append((a, key))
+
+    for a, b, p, q in _contacts(edges):
+        a["points"].add(p)
+        b["points"].add(q)
+        if p != q:
+            connect(p, q, None)
 
     for row in edges:
         axis = LineString([row["a"], row["b"]])
@@ -269,7 +287,10 @@ def _lengths(conn, pad, layer, local):
         lengths[at] = (length, path)
         for other, key in links[at]:
             if other not in lengths:
-                heappush(queue, (length + dist(at, other), other, (*path, key)))
+                if key is None:
+                    heappush(queue, (length, other, path))
+                else:
+                    heappush(queue, (length + dist(at, other), other, (*path, key)))
     return lengths
 
 
@@ -298,8 +319,11 @@ def bypass_paths(board, assignments, *, fitted, via_length=None, loads=()):
                 or a["layer"] not in board.layers
             ):
                 raise ValueError("Fitted terminal or domain mismatch")
-            if conn.component(a["load"]) != conn.component(a["supply"]):
+            feed = conn.component(a["load"])
+            if feed != conn.component(a["supply"]):
                 raise ValueError("Disconnected supply terminals")
+            if conn.shorted(feed) or conn.shorted(conn.component(a["ground"])):
+                raise ValueError("Short on bypass supply or return copper")
             from dataclasses import replace
 
             endpoints = {(p.ref, p.pin) for p in (load, supply)}
