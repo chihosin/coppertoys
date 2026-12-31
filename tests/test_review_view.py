@@ -86,6 +86,19 @@ def test_plan_layer_specific_pad_and_no_reference_plane(board):
     assert "2.1 2.9" in paths["pad", "J.A"].get("d")
 
 
+def test_board_edge_clips_copper_without_recentering_the_view(board):
+    board.traces.append(Trace("B", 2, 0.2, (-1, 1), (1, 1), "bottom"))
+    views = [
+        fromstring(review_svg(board, layer=layer, xy=(0, 1), span_mm=4))
+        for layer in (1, 2)
+    ]
+    assert {view.find("{*}g").get("transform") for view in views} == {
+        "translate(0 64) scale(240.0) translate(2.0 1.0)"
+    }
+    copper = _paths(views[1])["track", "bottom"].get("d")
+    assert "0 1.1" in copper and "1.1 1" in copper and "-" not in copper
+
+
 def test_automatic_frame_and_ambiguous_terminal(board):
     view = fromstring(review_svg(board, layer=1))
     assert float(view.get("data-span-mm")) > 9

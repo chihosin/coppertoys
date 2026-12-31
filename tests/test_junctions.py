@@ -14,6 +14,7 @@ from coppertoys.planning._space import Space
 from coppertoys.quality import routing_profile
 from test_design_planning import board
 from test_routing_review import board as copper_board
+from test_routing_style import style
 
 
 def pair(a, b, c, d):
@@ -79,6 +80,21 @@ def test_endpoint_recovery_cannot_bridge_crowded_or_unrelated_lines():
     assert [set(h["primitive_ids"]) for h in hits] == [{"right", "third"}]
 
 
+def test_recovered_bend_stays_on_the_pad_exit_until_the_via():
+    d = board()
+    d.trace("P", 1, 0.2, ["A.1", (5.08, 4.064)])
+    d.trace("P", 1, 0.2, [(5.08 + 1.27e-6, 4.064 - 0.254e-6), (7, 2)])
+    d.via("P", 7, 2, 0.5, 0.25)
+    result = style(d)
+    (row,) = result["exits"]
+    assert row["termination"] == "via"
+    assert len(row["primitive_ids"]) == 2
+    assert result["coverage"]["branches"] == 0
+    assert len(result["bends"]) == 1
+    d.via("P", 5.08, 4.064, 0.5, 0.25)
+    assert not style(d)["bends"]
+
+
 def test_recovered_bend_participates_in_jog_windows():
     a, b = pair((0, 0), (1.27, 0), (1.27 + 1.2e-6, 0), (1.47, 0.2))
     c = replace(b, a=b.b, b=(3, 0.2), primitive_id="last")
@@ -126,6 +142,56 @@ def test_bypass_uses_both_original_lengths_without_a_synthetic_leg():
         assert via["path"][-2:] == ("a", "z")
 
 
+def test_acute_site_rechecks_the_third_arm_in_scope():
+    from coppertoys._review_view import _check_site
+    from coppertoys.geometry import features
+
+    a, b = pair((-1, 0), (0, 0), (-1.1e-6, 0.5e-6), (1, 1))
+    c = replace(a, a=(-1, -1), b=a.b, primitive_id="third")
+    board = copper_board(a, b, c)
+    hits = routing_profile(board.traces, shorter_than=0)["acute_junctions"]
+    (hit,) = [h for h in hits if set(h["primitive_ids"]) == {"left", "right"}]
+    site = {
+        "net": "P",
+        "layer": 1,
+        "xy": hit["xy"],
+        "family": "acute_junctions",
+        "source": "track",
+    }
+    assert set(_check_site(board, site, [hit], features(board))) == {"left", "right"}
+
+
+def test_unsupported_precision_remains_visible_to_review_and_planning():
+    from coppertoys.review import review_plan, summarize_review
+
+    d = board()
+    d.trace("P", 1, 0.2, [(3, 7), (5, 7)])
+    leg = [(5 + 1.2e-6, 7), (6, 8)]
+    assert not Space(d, "P", 0.1, 0.15, None).track(1, leg, 0.2)
+    d.trace("P", 1, 0.2, leg)
+    report = review_plan(d, checks=["routing"], routing_style="default")
+    assert "routing" in report["missing"]
+    checks = report["checks"]
+    (hit,) = checks["routing"]["unresolved"]
+    assert hit["reason"] == "unconfirmed endpoint precision"
+    assert len(hit["primitive_ids"]) == 2
+    assert not checks["routing_style"]["bends"]
+    assert checks["routing_style"]["unresolved"] == [hit]
+    assert checks["jogs"]["unresolved"] == [hit]
+    brief = summarize_review(report, sites=True)
+    assert brief["sites"]["acute_junctions"]["unresolved"] == 1
+
+
+def test_inspection_cannot_certify_a_limit_with_an_uncertain_gap():
+    from coppertoys.inspection import measure, parse
+
+    lines = pair((3, 7), (5, 7), (5 + 1.2e-6, 7), (6, 8))
+    args = parse(["project", "check", "films", "--maximum-acute", "0"])
+    result = measure(copper_board(*lines), args)
+    assert "routing.acute" in result["missing"]
+    assert result["diagnostics"]["routing.acute"][0]["gap_mm"] == pytest.approx(1.2e-6)
+
+
 def test_parallel_near_contact_is_independent_of_record_order():
     lines = pair((-2, 0), (1, 0), (-1, 0.5e-6), (2, 0.5e-6))
     samples = set()
@@ -133,6 +199,15 @@ def test_parallel_near_contact_is_independent_of_record_order():
         hits = track_details(traces, shorter_than=0)["junctions"]
         samples.add(tuple(sorted((h["xy"], h["degree"], h["angle"]) for h in hits)))
     assert len(samples) == 1
+
+
+def test_via_at_only_one_endpoint_blocks_a_recovered_bend():
+    d = board()
+    d.trace("P", 1, 0.2, [(3, 7.62), (5.08, 7.62)])
+    d.trace("P", 1, 0.2, [(5.08 + 1.25e-6, 7.62), (6, 8.54)])
+    assert len(style(d)["bends"]) == 1
+    d.via("P", 5.08 - 0.25 + 0.1e-6, 7.62, 0.5, 0.25)
+    assert not style(d)["bends"]
 
 
 @pytest.mark.parametrize("x", [0, 2.54, 5.08])
@@ -144,6 +219,17 @@ def test_double_rounding_tie_is_independent_of_board_origin(x):
     outside = b + 1e-12
     near = pair((x - 1, x), (x, x), (outside, outside), (b + 1, b + 1))
     assert not track_details(near, shorter_than=0)["junctions"]
+
+
+def test_one_branch_across_a_rounding_boundary_cannot_also_be_a_bend():
+    d = board()
+    d.trace("P", 1, 0.2, ["A.1", (5.0000005, 7)])
+    d.trace("P", 1, 0.2, [(5.00000015, 7), (5, 8)])
+    d.trace("P", 1, 0.2, [(5.00000085, 7), (6, 7)])
+    result = style(d)
+    assert result["coverage"]["branches"] == 1
+    assert not result["bends"]
+    assert result["exits"][0]["termination"] == "branch_or_loop"
 
 
 def test_close_branches_on_an_unsplit_track_stay_distinct():

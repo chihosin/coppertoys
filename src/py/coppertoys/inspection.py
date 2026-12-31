@@ -52,6 +52,7 @@ __all__ = [
     "probe_access",
     "programming_paths",
     "receipt",
+    "review_site",
     "summarize_delivery",
 ]
 
@@ -289,6 +290,10 @@ def measure(board, args, *, design=None):
     if board.traces:
         profile = routing_profile(board.traces, shorter_than=0)
         result["acute"] = profile["acute_junctions"]
+        if profile.get("unresolved"):
+            result["diagnostics"]["routing.acute"] = profile["unresolved"]
+            if args.maximum_acute is not None:
+                missing.append("routing.acute")
         if args.maximum_acute is not None and len(result["acute"]) > args.maximum_acute:
             failed.append("routing.acute")
     elif args.maximum_acute is not None:
@@ -766,6 +771,147 @@ def inspect_design(
     if args.pair is not None and len(args.pair) != 4:
         raise ValueError("expected four endpoints")
     return inspect_bundle(_validate(args))
+
+
+def _site_film(project, proof, films, layers, layer):
+    from .artwork import gerber_geometry
+    from .delivery import _bound_report, _ReviewedArchive
+    from .fab.films import Layer
+    from .native import design_digest
+    from .native_films import _LAYER_FILMS, _gerber, _inner_films
+    from .stackup import COPPER, _layers
+
+    position = layers.index(layer)
+    side = {1: "top", 2: "bottom"}.get(layer, f"inner_{layer}")
+    spec = (
+        _LAYER_FILMS[side]["copper"]
+        if side in _LAYER_FILMS
+        else _inner_films(layers)[f"G{position}"]
+    )
+    member = spec[0]
+    face = {1: "Top", 2: "Bot"}.get(layer, "Inr")
+    expected = Layer(
+        side.upper(),
+        member.split(".")[-1],
+        f"Copper,L{position + 1},{face}",
+        "CONDUCTOR",
+        side.upper(),
+    )
+    documents = project.streams[project.board().pcb.atoms[0].path].documents()
+    with _ReviewedArchive((films / "gerber.zip").read_bytes()) as archive:
+        _, receipt = _bound_report(
+            project.manifest,
+            proof,
+            films,
+            design_digest(documents),
+            archive=archive,
+        )
+        names = archive.namelist()
+        if len(names) != len(set(names)):
+            raise ValueError("Duplicate film member")
+        if member not in names:
+            return None, None
+        raw = archive.read(member)
+        stack = layers if len(layers) > 2 or b"G04 Layer Configs:" in raw else None
+        auxiliary = {
+            uid
+            for uid, row in _layers(documents[proof["report"]["pcb"]], "LAYER").items()
+            if row.get("use") is True and row["layerType"] not in COPPER
+        }
+        film, metadata = _gerber(
+            archive, spec, stack=stack, auxiliary=auxiliary, expected_layer=expected
+        )
+        return {
+            "side": side,
+            "member": member,
+            "sha256": metadata["sha256"],
+            "receipt_sha256": receipt["sha256"],
+            "archive_sha256": archive.sha256,
+        }, gerber_geometry(film)
+
+
+def review_site(manifest, check, report, site, *, films=None, span_mm=4) -> dict:
+    """Inspect one native review example in aligned top-view board coordinates.
+
+    Select an example from summarize_review(report, sites=True). Pass the full
+    report, a native-check/2 path and optionally a native-films/2 directory.
+    The selected check is independently verified against the saved project.
+    Style reviews can also bind the original native check by digest.
+    Return in-memory SVG strings. No artwork is inferred from native objects.
+    """
+    from copy import deepcopy
+
+    from ._assessment import bind_identity
+    from ._review_summary import resolve_site
+    from ._review_view import _check_site, _Frame, _items
+    from .review import _verify
+
+    report, site = deepcopy(report), deepcopy(site)
+    rows = resolve_site(report, site)
+    project = Project.read(manifest)
+    selected = project.board()
+    if (
+        report.get("digest") != project.digest
+        or report.get("board") != selected.uuid
+        or report.get("pcb") != selected.pcb.uuid
+        or report["evidence"] != "native"
+        or site["source"] == "image"
+    ):
+        raise ValueError("Expected a native review of this saved Board and PCB")
+    proof = read_check(Path(check), project)
+    identity = {}
+    for key in ("project", "session", "design_sha256"):
+        bind_identity(identity, key, proof["report"].get(key))
+    board = CopperBoard.from_project(project, evidence=proof)
+    layer, net = site["layer"], site["net"]
+    items = _items(board, layer)
+    frame = _Frame.make(board, layer, site["xy"], span_mm)
+    binding = report["checks"].get("routing_style", {}).get("check_sha256")
+    if binding is not None and binding != proof["sha256"]:
+        raise ValueError("Mismatched original native check")
+    limitations = (
+        [] if binding else ["The review does not identify its original native check."]
+    )
+    if site["source"] == "authored":
+        from ._review_view import _check_route_site
+
+        ids = _check_route_site(board, selected.pcb, site, rows)
+    else:
+        section = report["checks"].get(site["family"].removesuffix("_preview"))
+        ids = _check_site(board, site, rows, items, section=section)
+    if site["family"] == "track_coverage":
+        limitations.append(
+            "Recheck continuity and repour after edits. Coverage alone does not establish redundancy."
+        )
+    film = artwork_svg = None
+    if films is not None:
+        film, image = _site_film(project, proof, Path(films), board.layers, layer)
+        if film:
+            artwork_svg = frame.film(items, film["member"], image)
+    limitations.append(
+        "The pre-drill film carries no net attribution."
+        if film
+        else "No copper film available for this layer."
+    )
+    svg = {
+        "zones_hidden": frame.native(items, net, board.evidence, net, False),
+        "zones_shown": frame.native(items, net, board.evidence, net, True),
+        "film": artwork_svg,
+    }
+    _verify(project)
+    site.pop("omitted_primitive_ids", None)
+    return {
+        **identity,
+        **{key: report[key] for key in ("digest", "board", "pcb")},
+        **site,
+        "check_sha256": proof["sha256"],
+        "primitive_ids": ids,
+        "orientation": "top",
+        "span_mm": frame.span,
+        "svg": svg,
+        "film": film,
+        "limitations": limitations,
+    }
 
 
 def inspect_process(manifest, check, films, *, profile, variant, sections=None):
