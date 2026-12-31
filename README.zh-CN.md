@@ -23,7 +23,7 @@
 
 ## 一键安装
 
-首个稳定版为 [v0.6.0](https://github.com/chihosin/coppertoys/releases/tag/v0.6.0)。如需从源码安装，请参阅[本地安装指南](docs/GettingStarted.md#local-installation)。
+以下说明适用于 [v0.7.0](https://github.com/chihosin/coppertoys/releases/tag/v0.7.0)。如需从源码安装，请参阅[本地安装指南](docs/GettingStarted.md#local-installation)。
 
 安装程序将独立的 Python 3.12 环境、SDK、Cruncher、KiTherm 和 openEMS 适配器安装到用户目录下的 `~/.local`。
 
@@ -60,7 +60,7 @@ coppertoys doctor --install
 
 ```sh
 OUT="$(mktemp -d)"
-curl -fsSL https://raw.githubusercontent.com/chihosin/coppertoys/v0.6.0/examples/orbit.py -o "$OUT/orbit.py"
+curl -fsSL https://raw.githubusercontent.com/chihosin/coppertoys/v0.7.0/examples/orbit.py -o "$OUT/orbit.py"
 coppertoys python "$OUT/orbit.py" "$OUT/orbit"
 echo "$OUT/orbit"
 ```
@@ -70,7 +70,7 @@ echo "$OUT/orbit"
 ```powershell
 $OUT = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $OUT | Out-Null
-Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/chihosin/coppertoys/v0.6.0/examples/orbit.py -OutFile "$OUT\orbit.py"
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/chihosin/coppertoys/v0.7.0/examples/orbit.py -OutFile "$OUT\orbit.py"
 coppertoys python "$OUT\orbit.py" "$OUT\orbit"
 Write-Output "$OUT\orbit"
 ```

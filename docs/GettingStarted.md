@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Orbit walkthrough](Orbit.md) · [Project home](../README.md)
 
-The first stable release is v0.6.0. Use the [local installation](#local-installation) to work from source.
+This guide covers v0.7.0. The short commands install the latest published stable release. Use the [local installation](#local-installation) to work from source.
 
 - **Explore a finished layout.** Follow the [Simcom A7680C Shield case study](Simcom-A7680C-Shield.md) from schematic to RF, USB and thermal analysis.
 - **Try a project without an editor.** Run [Orbit](../README.md#quick-start) with the managed installation and one example script.
@@ -27,7 +27,7 @@ After installation, run `coppertoys status` to check package versions. Run your 
 
 ### Linux and macOS
 
-Use a POSIX shell with curl, tar, gzip and either sha256sum or shasum. Run the [latest stable installer](https://github.com/chihosin/coppertoys/releases/latest) or download and review the [v0.6.0 shell script](https://github.com/chihosin/coppertoys/releases/download/v0.6.0/install.sh) and run `sh install.sh`.
+Use a POSIX shell with curl, tar, gzip and either sha256sum or shasum. Run the [latest stable installer](https://github.com/chihosin/coppertoys/releases/latest) or download and review the [v0.7.0 shell script](https://github.com/chihosin/coppertoys/releases/download/v0.7.0/install.sh) and run `sh install.sh`.
 
 ```sh
 curl -fsSL https://coppertoys.chihosin.ink/install.sh | sh
@@ -41,7 +41,7 @@ On minimal Ubuntu 24.04 x86_64 systems, Gmsh also needs graphics libraries and O
 
 ### Windows x64
 
-Use 64-bit Windows PowerShell 5.1 or PowerShell 7 and a local NTFS user profile. Run the following commands for the latest stable release or download and review the [v0.6.0 PowerShell script](https://github.com/chihosin/coppertoys/releases/download/v0.6.0/install.ps1) and run `.\install.ps1`.
+Use 64-bit Windows PowerShell 5.1 or PowerShell 7 and a local NTFS user profile. Run the following commands for the latest stable release or download and review the [v0.7.0 PowerShell script](https://github.com/chihosin/coppertoys/releases/download/v0.7.0/install.ps1) and run `.\install.ps1`.
 
 ```powershell
 irm https://coppertoys.chihosin.ink/install.ps1 | iex

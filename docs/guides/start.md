@@ -33,7 +33,7 @@ Generate a two-layer test board without opening the editor. Keep this terminal o
 
 ```sh
 OUT="$(mktemp -d)"
-curl -fsSL https://raw.githubusercontent.com/chihosin/coppertoys/v0.6.0/examples/orbit.py -o "$OUT/orbit.py"
+curl -fsSL https://raw.githubusercontent.com/chihosin/coppertoys/v0.7.0/examples/orbit.py -o "$OUT/orbit.py"
 coppertoys python "$OUT/orbit.py" "$OUT/orbit"
 echo "$OUT/orbit"
 ```
@@ -43,7 +43,7 @@ echo "$OUT/orbit"
 ```powershell
 $OUT = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $OUT | Out-Null
-Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/chihosin/coppertoys/v0.6.0/examples/orbit.py -OutFile "$OUT\orbit.py"
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/chihosin/coppertoys/v0.7.0/examples/orbit.py -OutFile "$OUT\orbit.py"
 coppertoys python "$OUT\orbit.py" "$OUT\orbit"
 Write-Output "$OUT\orbit"
 ```

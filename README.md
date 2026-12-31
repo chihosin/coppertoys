@@ -23,7 +23,7 @@ Use Python, the command line or a coding agent to work with `.eprj3` projects. T
 
 ## Install
 
-The first stable release is [v0.6.0](https://github.com/chihosin/coppertoys/releases/tag/v0.6.0). See [local installation](docs/GettingStarted.md#local-installation) to work from source.
+These instructions cover [v0.7.0](https://github.com/chihosin/coppertoys/releases/tag/v0.7.0). See [local installation](docs/GettingStarted.md#local-installation) to work from source.
 
 The installer sets up Python 3.12, the SDK, Cruncher, KiTherm and the openEMS adapter under `~/.local` for your user account.
 
@@ -60,7 +60,7 @@ From a local checkout with the virtual environment active, set `OUT="$(mktemp -d
 
 ```sh
 OUT="$(mktemp -d)"
-curl -fsSL https://raw.githubusercontent.com/chihosin/coppertoys/v0.6.0/examples/orbit.py -o "$OUT/orbit.py"
+curl -fsSL https://raw.githubusercontent.com/chihosin/coppertoys/v0.7.0/examples/orbit.py -o "$OUT/orbit.py"
 coppertoys python "$OUT/orbit.py" "$OUT/orbit"
 echo "$OUT/orbit"
 ```
@@ -70,7 +70,7 @@ echo "$OUT/orbit"
 ```powershell
 $OUT = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $OUT | Out-Null
-Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/chihosin/coppertoys/v0.6.0/examples/orbit.py -OutFile "$OUT\orbit.py"
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/chihosin/coppertoys/v0.7.0/examples/orbit.py -OutFile "$OUT\orbit.py"
 coppertoys python "$OUT\orbit.py" "$OUT\orbit"
 Write-Output "$OUT\orbit"
 ```

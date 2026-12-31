@@ -10,7 +10,7 @@ The [Simcom A7680C Shield case study](https://github.com/chihosin/coppertoys/blo
 
 Use the matching SDK and Cruncher wheels from a single
 [GitHub Release](https://github.com/chihosin/coppertoys/blob/main/docs/GettingStarted.md#install-from-github-releases) or install from source below.
-Cruncher 0.6.0 requires SDK `>=0.6.0,<0.7`. Run `ctc --build-info` to see the managed channel and Main commit.
+Cruncher 0.7.0 requires SDK `>=0.7.0,<0.8`. Run `ctc --build-info` to see the managed channel and Main commit.
 Use a Python 3.12 environment. The SDK films extra
 enables manufacturing film readback. Offline commands work with a saved project.
 
