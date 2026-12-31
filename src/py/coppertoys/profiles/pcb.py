@@ -129,7 +129,17 @@ STYLE_FIELDS = {"style", "netStyles", "minimumRadiusMm"}
 
 def validate_style(options, *, runtime=False):
     modes = (ORDINARY, ROUNDED)
-    allowed = STYLE_FIELDS | ({"paths", "inputGridMm"} if runtime else set())
+    allowed = STYLE_FIELDS | ({"paths", "inputGridMm", "detours"} if runtime else set())
+    if "detours" in options:
+        detours = options["detours"]
+        if (
+            not isinstance(detours, dict)
+            or detours.keys() != {"minimumMm", "parallelRangeMm"}
+            or not all(map(_positive, detours.values()))
+        ):
+            raise ValueError(
+                "Expected positive minimumMm and parallelRangeMm for detours"
+            )
     overrides = options.get("netStyles", {})
     if (
         options.keys() - allowed

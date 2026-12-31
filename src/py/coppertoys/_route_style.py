@@ -437,7 +437,7 @@ def assess(design, prefs, request, *, target=None, context=None, gaps=()):
         missing.append({"id": "routing", "reason": "empty_selection"})
     for net in sorted(set(overrides) - {s.net for s in strokes.values()}):
         missing.append({"id": net, "net": net, "reason": "no_routes_for_override"})
-    _pairs(design, overrides, missing)
+    paired = _pairs(design, overrides, missing)
     grid = options.get("inputGridMm", 0)
     base_source = "profile" if "style" in prefs else "request"
     for uid, s in strokes.items():
@@ -519,6 +519,23 @@ def assess(design, prefs, request, *, target=None, context=None, gaps=()):
     exits, steps = [], []
     if context:
         steps = list(_steps(context.jogs, eligible, sharp, grid))
+        if steps and "detours" in options:
+            from .route_alternatives import _compare_steps
+
+            _compare_steps(
+                design, context.geometry, steps, styles, paired, options["detours"]
+            )
+            for step in steps:
+                if step["advice"] == "unresolved":
+                    missing.append(
+                        {
+                            "reason": "unresolved_detour",
+                            "primitive_ids": step["primitive_ids"],
+                            "net": step["net"],
+                            "layer": step["layer"],
+                            "xy": step["xy"],
+                        }
+                    )
         exits = list(
             _exits(
                 context.crossings,
