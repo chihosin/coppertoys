@@ -31,23 +31,30 @@ def _invalid(message: str) -> EasyEDAError:
     return EasyEDAError("INVALID_CIRCUIT_SPEC", message)
 
 
-def _parsed_spec(spec: Any) -> dict[str, Any]:
+def _parsed_spec(spec: Any, *, allow_preview: bool = False) -> dict[str, Any]:
+    preview = (
+        allow_preview and isinstance(spec, dict) and spec.get("schema_version") == 2
+    )
     if (
         not isinstance(spec, dict)
         or type(spec.get("schema_version")) is not int
-        or spec["schema_version"] != 1
+        or (spec["schema_version"] != 1 and not preview)
         or set(spec) != {"schema_version", "components"}
         or not isinstance(spec["components"], list)
         or not spec["components"]
     ):
-        raise _invalid("Expected schema_version 1 and a nonempty components array.")
+        versions = "1 or 2" if allow_preview else "1"
+        raise _invalid(
+            f"Expected schema_version {versions} and a nonempty components array."
+        )
 
+    optional = {"property_overrides"}
+    if preview:
+        optional.update({"rotation", "group", "value", "shorts", "pad_only"})
     refs: set[str] = set()
     nets: Counter[str] = Counter()
     for component in spec["components"]:
-        if not isinstance(component, dict) or set(component) - {
-            "property_overrides"
-        } != {
+        if not isinstance(component, dict) or set(component) - optional != {
             "ref",
             "lcsc",
             "device",
@@ -103,6 +110,11 @@ def _parsed_spec(spec: Any) -> dict[str, Any]:
         pins = component["pins"]
         if not isinstance(pins, dict) or not pins:
             raise _invalid(f"{ref} needs a nonempty pin connection table.")
+        if preview:
+            from .terminals import _validate_assignments
+
+            _validate_assignments(component)
+            continue
         for number, pin in pins.items():
             if (
                 not isinstance(number, str)
@@ -126,8 +138,8 @@ def _parsed_spec(spec: Any) -> dict[str, Any]:
     return spec
 
 
-def read_spec(path: str | Path) -> dict[str, Any]:
-    """Load a circuit and reject duplicate fields, including repeated pin numbers."""
+def read_spec(path: str | Path, *, allow_preview: bool = False) -> dict[str, Any]:
+    """Load a circuit, optionally accepting read-only v2 terminal assignments."""
 
     def unique_fields(fields: list[tuple[str, Any]]) -> dict[str, Any]:
         record: dict[str, Any] = {}
@@ -143,7 +155,7 @@ def read_spec(path: str | Path) -> dict[str, Any]:
         )
     except (ValueError, UnicodeError) as error:
         raise _invalid(f"Invalid JSON in {path}. {error}") from error
-    return _parsed_spec(spec)
+    return _parsed_spec(spec, allow_preview=allow_preview)
 
 
 @_stage("invoke")
